@@ -1,0 +1,169 @@
+# Scaffolding, Lints, Local Dev, and MSRV Reference
+
+## `Cargo.toml` Template
+
+```toml
+[package]
+name = "my-crate"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+description = "A short, clear description of what this crate does"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/you/my-crate"
+readme = "README.md"
+keywords = ["cli", "tool"]
+categories = ["command-line-utilities"]
+exclude = ["docs/", "assets/", ".github/", "justfile"]
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_crate_dependencies = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"
+```
+
+- In a virtual workspace, set `resolver = "3"` in `[workspace]`, define `[workspace.package]` (`edition`, `rust-version`, `license`, `repository`) and `[workspace.lints]`, and inherit them in members with `workspace = true`.
+- Do not enable `clippy::nursery` as a mandatory CI gate (experimental lints can break on Rust upgrades).
+- Inspect what `cargo publish` will package with `cargo package --list`.
+
+### Lint Exceptions
+
+```rust
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamp(0.0, 100.0) guarantees the value fits in u8 without truncation or sign loss"
+)]
+let pct = used.clamp(0.0, 100.0) as u8;
+```
+
+## `rust-toolchain.toml`
+
+```toml
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+```
+
+## `.cargo/config.toml`
+
+```toml
+[registry]
+global-min-publish-age = "7 days"
+```
+
+Emergency override for a vetted security patch newer than the minimum age:
+
+```bash
+CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p '<crate>' --precise '<version>'
+```
+
+## `justfile`
+
+```makefile
+# Show recipes by default.
+default:
+    @just --list
+
+# Check formatting without modifying files.
+fmt:
+    cargo fmt --check
+
+# Format files.
+fmt-fix:
+    cargo fmt
+
+# Lint all targets and features; warnings fail the build.
+lint:
+    cargo clippy --all-targets --all-features --locked -- -D warnings
+
+# Build API docs and fail on broken intra-doc links or warnings.
+doc:
+    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
+
+# Run tests (omit cargo test --doc if the crate has no src/lib.rs).
+test:
+    cargo nextest run --locked
+    cargo test --doc --locked
+
+# Check public API SemVer compatibility against merge-base with main (libraries).
+# Pass release_type=major if the PR title uses the ! marker.
+semver release_type="minor":
+    git fetch origin main
+    cargo semver-checks --baseline-rev "$(git merge-base HEAD origin/main)" --release-type {{release_type}}
+
+# Check Cargo.lock against RustSec advisories.
+audit:
+    cargo audit
+
+# Verify MSRV in Cargo.toml.
+msrv:
+    cargo msrv verify
+
+# Check licenses, bans, duplicate versions, and sources.
+deny:
+    cargo deny check
+
+# Scan repository for vulnerabilities and leaked secrets.
+trivy:
+    trivy fs --scanners vuln,secret --exit-code 1 --skip-dirs target .
+
+# Static analysis for GitHub Actions workflows.
+zizmor:
+    zizmor .github/workflows
+
+# Verify supply-chain audit records.
+vet:
+    cargo vet --locked
+
+# Informational unsafe usage metrics (leading hyphen ignores non-zero exit).
+geiger:
+    -cargo geiger
+
+# Run full check suite; stops on first failure.
+ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
+```
+
+## `AGENTS.md` and `CLAUDE.md`
+
+Put coding-agent instructions in `AGENTS.md` (and `@AGENTS.md` in `CLAUDE.md` if using Claude Code):
+
+- Run `just ci` before reporting a task complete.
+- Never `unwrap` or `expect` on external/untrusted input.
+- Respect Edition 2024 and the declared MSRV; bump MSRV in its own PR.
+- Use `#[expect(..., reason = "...")]` for lint exceptions; never bare `#[allow]`.
+- Write a failing regression test before fixing a bug; include both in the same PR.
+- Use Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `refactor:`, `test:`, and `!` for breaking changes).
+- Never manually edit `version` in `Cargo.toml` or `CHANGELOG.md` when using `release-plz`.
+
+## `.gitignore`
+
+```gitignore
+debug
+target
+**/*.rs.bk
+*.pdb
+rustc-ice-*.txt
+**/mutants.out*/
+lcov.info
+.claude/settings.local.json
+```
+
+Commit `Cargo.lock` for applications and usually for libraries too (add a scheduled non-blocking CI job on `stable` running `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=allow cargo update && cargo test` for libraries).
+
+## MSRV Bump Procedure
+
+1. Confirm the new MSRV aligns with the documented policy (e.g., N-4 in a minor release).
+2. Update `rust-version` in `Cargo.toml`.
+3. Update the CI `msrv` job name, `env.RUSTUP_TOOLCHAIN`, and toolchain action `with.toolchain`.
+4. Update `AGENTS.md`.
+5. Run `cargo update` if the old MSRV pinned older dependencies.
+6. Commit all changes (including `Cargo.lock`) together (e.g., `chore: bump MSRV to 1.96`).

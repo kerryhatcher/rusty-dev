@@ -1,0 +1,119 @@
+---
+name: rust-dev
+description: Production Rust project setup, code quality, testing, MSRV, supply-chain security, CI/CD, and release automation using Rust Edition 2024. Use when scaffolding a Rust crate or workspace, configuring Cargo.toml lints or rust-toolchain.toml, setting up cargo-nextest/proptest/Miri, hardening dependencies with cargo-deny/cargo-vet/cargo-audit, building GitHub Actions CI or release-plz workflows, or writing production Rust code.
+license: MIT
+metadata:
+  author: kerryhatcher
+  repository: https://github.com/kerryhatcher/rusty-dev
+---
+
+# Production Rust Development
+
+Apply these standards when creating, maintaining, reviewing, or releasing a production Rust crate or workspace.
+
+## Core Principles
+
+1. **Edition 2024 and Resolver v3**: Use `edition = "2024"` in `[package]` (and `resolver = "3"` in `[workspace]` for virtual workspaces). Declare `rust-version` explicitly.
+2. **Zero-warning gate**: Format with `rustfmt` (2024 style), lint with Clippy (`all` + `pedantic` + selected `restriction` lints) under `-D warnings`, and build docs with `RUSTDOCFLAGS="-D warnings"`.
+3. **Safe by default**: Forbid `unsafe_code` unless required by FFI or low-level primitives. Never panic (`unwrap`, `expect`, unchecked indexing) on untrusted input.
+4. **Locked, audited supply chain**: Commit `Cargo.lock`, run CI and releases with `--locked`, enforce a minimum publication age (`7 days`), and gate dependencies with `cargo-deny`, `cargo-vet`, and `cargo-audit`.
+5. **Reproducible local and CI checks**: Expose all quality and security checks through a `justfile` (`just ci`) so developers, agents, and CI run the exact same commands.
+6. **Platform-specific guidance**: Pair this skill with the matching target-platform skill (`rust-cli-tui`, `rust-desktop-gui`, `rust-web-ui-wasm`, `rust-web-api`, or `rust-embedded`) when building an application.
+
+## Project Configuration & Lints
+
+Configure `Cargo.toml` with complete metadata (`name`, `version`, `edition = "2024"`, `rust-version`, `description`, `license = "MIT OR Apache-2.0"`, `repository`, `readme`, `exclude`) and strict lints:
+
+```toml
+[lints.rust]
+unsafe_code = "forbid"
+unused_crate_dependencies = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"
+```
+
+- **Workspaces**: Put `[workspace.lints.rust]` and `[workspace.lints.clippy]` in the root `Cargo.toml`, and set `[lints] workspace = true` in each member crate.
+- **Lint exceptions**: Never use bare `#[allow(...)]`. Use `#[expect(clippy::..., reason = "...")]` (Rust 1.81+) so stale exceptions trigger `unfulfilled_lint_expectations`.
+- **When `unsafe` is unavoidable**: Change `unsafe_code = "deny"`, scope `#[allow(unsafe_code)]` to a single small reviewed module with a safe public API, set `clippy::undocumented_unsafe_blocks = "deny"`, and document invariants with `// SAFETY:` comments.
+- **Binary + library split**: Keep logic in `src/lib.rs` and only the thin entry point in `src/main.rs` so unit, property, fuzz, doc, and integration tests all work.
+- **Toolchain pinning**: Pin `channel`, `rustfmt`, and `clippy` in `rust-toolchain.toml`.
+
+For full `Cargo.toml`, `rust-toolchain.toml`, `.cargo/config.toml`, `justfile`, `AGENTS.md`, and `.gitignore` templates, read `references/scaffolding-and-lints.md`.
+
+## MSRV Policy
+
+Choose and document an MSRV policy in `README.md`, then enforce it in CI with `RUSTUP_TOOLCHAIN` overriding `rust-toolchain.toml`:
+
+| Project type | Recommended MSRV |
+|--------------|------------------|
+| Applications & CLIs | Latest stable or N-2 (~3 months) |
+| General libraries | N-4 (~6 months) |
+| Base libraries / Linux distro packages | Edition minimum (`1.85`) or target distro toolchain |
+
+- Cargo Resolver v3 prefers dependency versions compatible with `package.rust-version`, but still verify in CI with `cargo test --all-features --locked` on the MSRV toolchain (and locally with `cargo msrv verify`).
+- Avoid minor-version upper bounds (`<x.y`) in library dependencies unless working around a known defect or missing MSRV metadata (document the removal condition).
+- Bump MSRV in its own dedicated PR (`chore: bump MSRV to X.Y`), updating `Cargo.toml`, CI workflow, `AGENTS.md`, and `Cargo.lock` together.
+
+## Code Quality & Testing Workflow
+
+Run checks before reporting a task complete:
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets --all-features --locked -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
+cargo nextest run --locked
+cargo test --doc --locked   # omit if crate has no src/lib.rs
+```
+
+### Testing Rules
+
+- **Runner**: Use `cargo-nextest` (process-per-test isolation) plus `cargo test --doc --locked` for library doctests.
+- **Unit tests**: Place in `#[cfg(test)] mod tests` next to the code. Cover empty strings, zero, boundary values, invalid UTF-8, wrong types, missing fields, and every fallback branch.
+- **Integration tests**: Place in `tests/`. Invoke compiled binaries via `env!("CARGO_BIN_EXE_<name>")`, `assert_cmd`, or `snapbox`. Use `tempfile::tempdir()` for filesystem isolation. Never call `std::env::set_var` / `remove_var` in multithreaded tests (unsafe in Edition 2024); configure child `Command` env instead.
+- **Snapshots**: Use `insta` (`cargo insta review`) for large JSON, CLI output, or diagnostics.
+- **Property & fuzz testing**: Use `proptest` for parsers, state machines, and boundary arithmetic (`NaN`, `±Infinity`, overflow). Use `cargo-fuzz` for binary formats, network frames, archives, and FFI.
+- **Mutation & coverage**: Use `cargo-mutants` (`cargo mutants --in-diff git.diff`) and `cargo-llvm-cov` (`cargo llvm-cov nextest`) to find weak assertions and untested error branches.
+- **`unsafe` verification**: Run `cargo +nightly miri test` in CI; use LLVM sanitizers (`ASAN`/`TSAN`/`UBSAN`) at C FFI boundaries and `Kani` for critical state machines.
+- **Regression-test-first**: For every bug fix, (1) write a failing regression test, (2) verify it fails before the fix, (3) implement the fix, (4) verify it passes, and include both in the same PR.
+- **Never panic on untrusted input**: Add negative tests for hostile, truncated, empty, and mistyped inputs asserting structured error return / non-zero exit code with no `"panicked at"` in output.
+- **Public API compatibility (libraries)**: Run `cargo semver-checks` against the merge base with `main` (and use `--release-type major` only when the PR title carries the Conventional Commits `!` marker).
+
+## Dependencies & Supply Chain Security
+
+- **Minimal dependencies**: If 30–50 lines of `std` code suffice, avoid adding a crate. Disable default features when only a subset is needed (`default-features = false`). Prefer pure-Rust backends (`rustls`, `miniz_oxide`, `gix`) over C `-sys` wrappers.
+- **Minimum publication age**: Set `global-min-publish-age = "7 days"` in `.cargo/config.toml` (Cargo 1.100+) and `cooldown` in `.github/dependabot.yml` with grouped minor/patch updates.
+- **Four-layer verification**:
+  1. `cargo audit` — RustSec advisories on `Cargo.lock` (and `cargo audit bin` on `cargo-auditable` binaries).
+  2. `cargo deny check` — Advisories, SPDX license allowlist, banned crates (e.g. `openssl-sys`), wildcards, `std`-replacements, and allowed sources (`crates.io` only).
+  3. `cargo vet --locked` — First-party or imported (`google`, `mozilla`, `isrg`, `bytecode-alliance`) audits or time-boxed exemptions with owner and review date.
+  4. `trivy fs --scanners vuln,secret --exit-code 1 --skip-dirs target .` & `zizmor .github/workflows` — Secrets, filesystem vulnerabilities, and GitHub Actions security flaws.
+- **Secure Rust coding**: Check security-sensitive integer math with `.checked_*()` / `.saturating_*()` / `TryFrom` (or `overflow-checks = true` in `[profile.release]`). Use `cap-std` for capability-based filesystem access, `rustls` for TLS, `zeroize`/`secrecy` for key material, and `subtle` for constant-time comparisons.
+
+For `deny.toml`, `supply-chain/config.toml`, `.github/dependabot.yml`, `SECURITY.md`, and security scanning setup, read `references/supply-chain-and-security.md`.
+
+## CI/CD, Releases & Governance
+
+- **CI workflow**: Split `test` (Linux/macOS/Windows matrix), `lint & doc`, `msrv`, `semver` (libraries), `security`, and `vet` into parallel jobs. Default `permissions: { contents: read }`, set `persist-credentials: false`, pin every GitHub Action to a full 40-character commit SHA, and include `merge_group` + weekly `schedule` triggers.
+- **Conventional Commits**: Enforce via `pr-title.yml` and squash-merge using PR title only (`PR_TITLE` + `BLANK` body). Use `!` in the header (`feat!:`, `refactor(api)!:`) for breaking changes; never rely solely on a `BREAKING CHANGE:` footer.
+- **Automated releases**: Use `release-plz` with OIDC Trusted Publishing to crates.io (no long-lived `CARGO_REGISTRY_TOKEN`). Never manually edit `version` in `Cargo.toml` or `CHANGELOG.md`.
+- **Release artifacts**: Build with `cargo-auditable` and `--locked`; publish SHA-256 checksums, a CISA 2026-compliant SBOM, and SLSA build provenance attestations.
+- **Governance**: Dual-license `MIT OR Apache-2.0` (`LICENSE-MIT` + `LICENSE-APACHE`), publish `SECURITY.md` with private vulnerability reporting and RustSec disclosure steps, protect `main` and `v*` tags with GitHub Rulesets, and define `CODEOWNERS` for `.github/workflows/`, `deny.toml`, `supply-chain/`, `SECURITY.md`, crypto, and `unsafe` modules.
+
+For CI workflow YAML, `pr-title.yml`, `release-plz` config, and release verification steps, read `references/ci-and-releases.md`.
+
+## Tool Installation
+
+Prefer prebuilt binaries via `cargo-binstall` (or `cargo install --locked` from source):
+
+```bash
+cargo install cargo-binstall --locked
+cargo binstall -y just cargo-nextest cargo-semver-checks cargo-audit cargo-msrv cargo-deny cargo-vet zizmor cargo-geiger
+```

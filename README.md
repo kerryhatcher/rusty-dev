@@ -37,6 +37,27 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 - [Web API services](web-api.md) — HTTP frameworks, middleware limits, RFC 9457 errors, SQLx offline builds, and containers
 - [Embedded applications](embedded.md) — `no_std` HALs, ESP32 and AVR targets, Embassy and RTIC, memory safety, and firmware testing
 
+## Agent skills
+
+You can install these guides as [skills.sh](https://skills.sh/) agent skills:
+
+```bash
+# Install all skills interactively
+npx skills add kerryhatcher/rusty-dev
+
+# Or install specific skills
+npx skills add kerryhatcher/rusty-dev --skill rust-dev --skill rust-embedded
+```
+
+| Skill | Scope |
+|-------|-------|
+| [`rust-dev`](skills/rust-dev/SKILL.md) | General production Rust setup, lints, MSRV, testing, supply-chain security, CI/CD, and releases |
+| [`rust-cli-tui`](skills/rust-cli-tui/SKILL.md) | CLI and TUI applications (`clap`, `ratatui`, `crossterm`, `cargo-dist`) |
+| [`rust-desktop-gui`](skills/rust-desktop-gui/SKILL.md) | Desktop GUI applications (Tauri v2, Iced, `egui`, Slint, GPUI, AccessKit, code signing) |
+| [`rust-web-ui-wasm`](skills/rust-web-ui-wasm/SKILL.md) | Web UI / WebAssembly applications (Leptos, Dioxus, Yew, `wasm-bindgen`, CSP) |
+| [`rust-web-api`](skills/rust-web-api/SKILL.md) | Web API services (`axum`, `tower-http`, `sqlx`, RFC 9457, `cargo-chef` containers) |
+| [`rust-embedded`](skills/rust-embedded/SKILL.md) | Embedded firmware (`embedded-hal`, `esp-hal`, `avr-hal`, Embassy, RTIC, `probe-rs`, `defmt`) |
+
 ## Minimum release requirements
 
 Before you give a release to an organization, make sure that the project has
