@@ -1,18 +1,20 @@
 # Supply Chain Security
 
-Rust crates increase development speed, but they also introduce supply-chain risks.
-Direct and transitive crates can contain vulnerabilities, malicious build scripts, or dependencies without maintenance.
-They can also introduce copyleft license requirements.
-Use `cargo-deny`, `cargo-vet`, `cargo-audit`, and release-age cooldowns to control these risks.
+A direct or transitive crate can add a vulnerability or a malicious build script.
+It can also add a dependency with no maintainer or copyleft license obligations.
+Use `cargo-deny`, `cargo-vet`, and `cargo-audit` to check dependencies. Set
+a minimum publication age to give reviewers time to identify a malicious
+release.
 
-Keep `deny.toml`, `supply-chain/`, and `Cargo.lock` in version control.
-In CI and release builds, use `--locked`.
-Thus, the build uses the reviewed dependency graph.
+Commit `deny.toml`, `supply-chain/`, and `Cargo.lock`. Use `--locked` in CI
+and release builds. This makes the builds use the dependency versions from
+the review.
 
 ## `cargo-deny`: advisories, licenses, bans, and sources
 
-[`cargo-deny`](https://embarkstudios.github.io/cargo-deny/) applies dependency, license, and source policies from `deny.toml`.
-This example uses `cargo-deny` 0.20 or subsequent versions:
+[`cargo-deny`](https://embarkstudios.github.io/cargo-deny/) uses `deny.toml`
+to check dependency versions, advisories, licenses, and sources. This example
+uses `cargo-deny` 0.20 or later.
 
 ```toml
 # deny.toml
@@ -29,18 +31,18 @@ all-features = true
 [output]
 feature-depth = 1
 
-# `cargo deny check advisories` — vulnerabilities, unsoundness, and unmaintained crates.
+# This check identifies vulnerabilities, unsound crates, and crates with no maintainer.
 [advisories]
 unmaintained = "workspace"
 unsound = "all"
 yanked = "deny"
-# Require advisory exceptions to expire so temporary waivers never become permanent.
+# Set an expiration date for each advisory exception.
 ignore-expiry = "90d"
 ignore = [
     # { id = "RUSTSEC-YYYY-NNNN", reason = "Not reachable; upstream fix tracked in #123", expiry = "60d" }
 ]
 
-# `cargo deny check licenses` — SPDX license allowlist.
+# This list identifies the permitted SPDX licenses.
 [licenses]
 confidence-threshold = 0.93
 allow = [
@@ -54,21 +56,21 @@ allow = [
 [licenses.private]
 ignore = false
 
-# `cargo deny check bans` — duplicate versions, wildcards, C-wrapper bans, std overlaps.
+# This check identifies duplicate versions, wildcards, C wrappers, and crates that overlap std.
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-allow-wildcard-paths = true # Permit path-only intra-workspace private deps
+allow-wildcard-paths = true # Permit private path dependencies in this workspace only.
 highlight = "all"
 deny = [
     { crate = "openssl-sys", use-instead = "rustls" },
 ]
 
-# Flag crates superseded by modern Rust `std`/`core` (e.g., lazy_static, once_cell).
+# Identify crates that std or core replaces, for example lazy_static and once_cell.
 [bans.std-replacements]
 scope = "workspace"
 
-# `cargo deny check sources` — restrict packages exclusively to crates.io.
+# Permit packages from crates.io only.
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
@@ -80,19 +82,21 @@ gitlab = []
 bitbucket = []
 ```
 
-### What each section protects
+### Dependency checks
 
-| Section | Command | What it catches |
-|---------|---------|-----------------|
-| `[advisories]` | `cargo deny check advisories` | RustSec CVEs, unsound crates, yanked versions, unmaintained dependencies, and expired waivers |
-| `[licenses]` | `cargo deny check licenses` | Unapproved or copyleft SPDX licenses across all target platforms |
-| `[bans]` | `cargo deny check bans` | Wildcard dependencies, duplicate versions, banned C wrappers (`openssl-sys`), and crates absorbed into `std` |
-| `[sources]` | `cargo deny check sources` | Unvetted git repositories or alternate registries |
+| Section | Command | Conditions that the check identifies |
+|---------|---------|--------------------------------------|
+| `[advisories]` | `cargo deny check advisories` | RustSec CVEs, unsound crates, yanked versions, crates with no maintainer, and expired exceptions |
+| `[licenses]` | `cargo deny check licenses` | SPDX licenses outside the permitted list, such as copyleft licenses |
+| `[bans]` | `cargo deny check bans` | Wildcard dependencies, duplicate versions, prohibited C wrappers (such as `openssl-sys`), and crates that `std` replaces |
+| `[sources]` | `cargo deny check sources` | Git repositories or registries that the policy does not permit |
 
-## `cargo-vet`: cryptographic human audit policy
+## `cargo-vet` audits
 
-[`cargo-vet`](https://mozilla.github.io/cargo-vet/) verifies the review status of third-party crates in `Cargo.lock`.
-Each crate must have a team audit, an imported audit from a trusted organization, or an explicit version-pinned exemption:
+[`cargo-vet`](https://mozilla.github.io/cargo-vet/) checks that each third-party
+crate in `Cargo.lock` has an audit or an exemption. Your team can do its own
+audit or import an audit from another organization. An exemption applies to
+a specific version.
 
 ```toml
 # supply-chain/config.toml
@@ -100,7 +104,7 @@ Each crate must have a team audit, an imported audit from a trusted organization
 [cargo-vet]
 version = "0.10"
 
-# Import public human-reviewed audit sets from Google, Mozilla, ISRG, and Bytecode Alliance.
+# Import audit records from Google, Mozilla, ISRG, and Bytecode Alliance.
 [imports.google]
 url = "https://raw.githubusercontent.com/google/rust-crate-audits/main/audits.toml"
 
@@ -116,7 +120,7 @@ url = "https://raw.githubusercontent.com/bytecodealliance/wasmtime/main/supply-c
 [policy.my-crate]
 audit-as-crates-io = false
 
-# Explicit, version-pinned exemptions where no external audit exists yet.
+# Exemptions for specific versions with no external audit.
 [[exemptions.my-small-dep]]
 version = "0.4.2"
 criteria = "safe-to-deploy"
@@ -127,62 +131,64 @@ notes = "Reviewed by @owner on 2026-11-01; revisit by 2027-02-01 (#42)"
 
 | Criteria | Meaning |
 |----------|---------|
-| `safe-to-deploy` | Safe to ship in production binaries: no malicious code or severe trustworthiness defects. |
-| `safe-to-run` | Safe to execute during local development/CI (`[dev-dependencies]`, test helpers): will not exfiltrate secrets or compromise workstations. |
+| `safe-to-deploy` | The crate is safe for use in release binaries. It has no malicious code or severe defects that prevent safe use. |
+| `safe-to-run` | The crate is safe for local development and CI. It will not send secrets to unauthorized recipients or give unauthorized access to a computer. |
 
-### Workflow and `--locked` discipline
+### Audit procedure
 
-1. Start `cargo vet init`.
-   This command makes `supply-chain/` and initial exemptions for existing dependencies.
-   Initial exemptions identify necessary audit work. They do not prove that a review occurred.
-2. Start `cargo vet suggest` to identify small reviews first.
-3. Examine changes with `cargo vet diff <crate> <old> <new>`.
-4. Record human reviews with `cargo vet certify`.
-   Alternatively, use `cargo vet trust` for a known publisher.
-5. Use exemptions only for accepted risks that have no completed review.
-6. Record the owner, reason, and review date in `notes`.
-7. After updates, start `cargo vet prune` to remove exemptions that team or imported audits now cover.
-8. In CI, always use `cargo vet --locked`.
-   This command uses the reviewed `supply-chain/imports.lock`.
-   Without `--locked`, the tool can fetch remote `audits.toml` files during the build.
+1. Use `cargo vet init`. The command creates `supply-chain/` and adds exemptions
+   for current dependencies. These exemptions identify audits that are still necessary.
+2. Use `cargo vet suggest` to identify small changes for review.
+3. Examine a version change with `cargo vet diff <crate> <old> <new>`.
+4. Record an audit with `cargo vet certify`. If you trust a publisher, you can
+   record that decision with `cargo vet trust`.
+5. If you accept the risk of an unaudited version, add an exemption. In
+   `notes`, identify the owner. Give the conditions for the exemption and the review date.
+6. After dependency updates, use `cargo vet prune` to remove exemptions that do not apply.
+7. Use `cargo vet --locked` in CI. With `--locked`, the command uses the reviewed
+   `supply-chain/imports.lock`. Without it, the command can download remote
+   `audits.toml` files during the build.
 
 ```text
 supply-chain/
 ├── config.toml    # Policy, trusted imports, and documented exemptions
-├── audits.toml    # First-party audits performed by your maintainers
-└── imports.lock   # Locked snapshot of imported audits (enforced by --locked)
+├── audits.toml    # Audits from your maintainers
+└── imports.lock   # Versions of audits that --locked uses
 ```
 
 ## `cargo-audit`: RustSec advisory & binary scanning
 
-[`cargo-audit`](https://github.com/rustsec/rustsec) checks `Cargo.lock`—and
-compiled binaries built with `cargo-auditable`—against the
-[RustSec Advisory Database](https://rustsec.org):
+[`cargo-audit`](https://github.com/rustsec/rustsec) compares `Cargo.lock`
+with the [RustSec Advisory Database](https://rustsec.org). It can also check
+binaries that you compile with `cargo-auditable`.
 
 ```bash
-# Audit Cargo.lock in source/CI
+# Audit Cargo.lock locally or in CI.
 cargo audit
 
-# Audit a compiled release binary (requires cargo-audit built with `binary-scanning`)
+# To audit a release binary, configure cargo-audit with binary-scanning.
 cargo audit bin target/release/my-crate
 ```
 
-Both tools consult RustSec for `Cargo.lock`, but their policies differ.
+Both `cargo deny check advisories` and `cargo audit` use RustSec for
+`Cargo.lock`. The checks give different results.
 
-- With this `deny.toml`, `cargo deny check advisories` fails on vulnerabilities, unsound crates, and yanked crates.
-  It also fails on unmaintained direct workspace dependencies.
-- Plain `cargo audit` fails on vulnerabilities.
-  It reports unmaintained and unsound advisories as warnings unless you use `--deny warnings`.
-  It does not report a crate only because a newer version exists.
-- A yanked version stays on crates.io. Existing lockfiles can fetch it, but new resolutions refuse it.
-  Yanked versions can indicate severe defects or regressions. Block them in CI.
-- `cargo audit bin` examines binaries made with `cargo-auditable`, even without source files or lockfiles.
+- With the example `deny.toml`, `cargo deny check advisories` fails for
+  vulnerabilities, unsound crates, yanked versions, and direct workspace
+  dependencies with no maintainer.
+- `cargo audit` fails for vulnerabilities. It gives warnings for
+  `unmaintained` and `unsound` advisories. Use `--deny warnings` to make these
+  warnings cause failure. The command does not report a crate only because a
+  newer version is available.
+- Crates.io keeps a yanked version available for current lockfiles. New
+  dependency selections usually exclude it. Block yanked versions in CI.
+- `cargo audit bin` checks binaries that you compile with `cargo-auditable`.
+  The check can operate without the source or the lockfile.
 
-## Putting it together in CI
+## Supply chain checks in CI
 
-Use `cargo-audit` and `cargo-deny` in the `security` job.
-Use `cargo vet --locked` in the `vet` job.
-Pin actions to commit SHAs:
+Use `cargo-audit` and `cargo-deny` in the `security` job. Use
+`cargo vet --locked` in the `vet` job. Pin GitHub Actions to full commit SHAs.
 
 ```yaml
 jobs:
@@ -222,9 +228,9 @@ jobs:
       - run: cargo vet --locked
 ```
 
-Also use Dependabot `cooldown` and Cargo 1.100 `global-min-publish-age`.
-These controls delay new releases before they enter the lockfile.
-See [Dependency Management](dependencies.md).
+Set a minimum publication age with [Dependabot and Cargo](dependencies.md).
+The interval gives reviewers time to find a malicious release before it enters
+the lockfile.
 
 ## Further reading
 

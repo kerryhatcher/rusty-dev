@@ -1,153 +1,164 @@
 # Enterprise Readiness Guide
 
-Enterprise security teams and government buyers need visible risks, assigned owners, and repeatable controls.
-A Rust project must supply evidence for these four subjects:
+Give adopters records that show how the project controls risks. The records
+must identify the persons responsible for each control. They must give
+instructions to examine a release and manage incidents.
 
-1. **Responsibility:** Publish current role-based maintainer contacts, security contacts, CODEOWNERS, release approvers, and support commitments.
-2. **Release verification:** Link each release to its immutable source commit, protected CI build, and locked dependency tree.
-   Supply SHA-256 checksums, a CISA-aligned SBOM, crates.io OIDC Trusted Publishing provenance, and SLSA build attestations.
-3. **Safe operation:** Document supported platforms, the MSRV policy, safe defaults, privilege boundaries, resource limits, and upgrade instructions.
-4. **Problem response:** Establish private vulnerability reports, response targets, EU CRA and SLA escalation procedures, and coordinated GitHub and RustSec advisories.
-   After incidents, correct the causes without personal blame.
+1. Publish the maintainer and security roles, `CODEOWNERS`, release approvers, and support policy.
+2. Link each release to its immutable source commit and protected CI build.
+   Give the locked dependency versions, SHA-256 checksums, SBOM, Trusted
+   Publishing provenance, and SLSA attestations.
+3. Record the supported platforms, minimum supported Rust version (MSRV) policy, secure defaults, privilege
+   limits, resource limits, and upgrade instructions.
+4. Give the private channel for vulnerability reports. Give response times
+   and the escalation procedure for regulatory or service-level obligations.
+   Record the GitHub and RustSec disclosure process. Record corrective actions
+   after an incident.
 
-Safe Rust removes classes of memory-safety defects, but a security program remains necessary.
-Apply explicit controls to `unsafe`/FFI, access-control defects, arithmetic wraparound, denial of service, CI workflows, and third-party crates.
+Safe Rust prevents many memory-safety defects. Other controls are necessary
+for `unsafe` code, foreign function interfaces (FFI), and access control.
+Use controls for integer wraparound, denial of service, CI workflow security,
+and third-party crates.
 
-## Golden-pattern maturity model
+## Project maturity stages
 
-| Stage | Minimum outcome | Evidence an adopter can inspect |
+| Stage | Minimum result | Records for adopters |
 | --- | --- | --- |
-| **1. Foundation** | Legally clear, buildable, and documented | `README.md`, `LICENSE-MIT` + `LICENSE-APACHE`, `CONTRIBUTING.md`, rolling MSRV & platform tiers |
-| **2. Controlled development** | Reviewed, deterministic changes | GitHub Rulesets, `CODEOWNERS`, SHA-pinned CI, `zizmor`, `--locked` builds, `#[expect]` lints |
-| **3. Secure supply chain** | Constrained, aged, and audited dependencies | Committed `Cargo.lock`, cooldowns (`global-min-publish-age` + Dependabot), `deny.toml`, `supply-chain/` (`cargo vet --locked`) |
-| **4. Trusted releases** | Verifiable, secretless release artifacts | `release-plz` PR history, crates.io OIDC Trusted Publishing, `cargo-auditable`, CISA 2026 SBOM, `SHA256SUMS`, SLSA v1.2 attestations |
-| **5. Sustainable operations** | Predictable maintenance and incident response | `SECURITY.md`, `GOVERNANCE.md`, `SUPPORT.md`, scheduled advisory scans, RustSec advisory history, deprecation notices |
+| 1. Foundation | License terms, build instructions, and support policy | `README.md`, `LICENSE-MIT`, `LICENSE-APACHE`, `CONTRIBUTING.md`, minimum supported Rust version (MSRV), and platform tiers |
+| 2. Controlled development | Reviews and deterministic builds | GitHub Rulesets, `CODEOWNERS`, full commit SHAs for CI actions, `zizmor`, `--locked`, and `#[expect]` |
+| 3. Secure supply chain | Dependency audits and minimum publication age | `Cargo.lock`, Cargo `global-min-publish-age`, Dependabot, `deny.toml`, and `cargo vet --locked` |
+| 4. Release verification | Release files that adopters can check | `release-plz` pull requests, crates.io OIDC Trusted Publishing, `cargo-auditable`, CISA 2026 SBOM, `SHA256SUMS`, and SLSA v1.2 attestations |
+| 5. Maintenance | Support and incident response | `SECURITY.md`, `GOVERNANCE.md`, `SUPPORT.md`, scheduled scans, RustSec advisories, and deprecation notices |
 
-Apply Stages 1–3 to each public repository.
-Complete Stages 4–5 before you describe the project as infrastructure ready for production.
+Complete stages 1 to 3 for a public repository. Before you offer the project
+for production infrastructure, complete stages 4 and 5.
 
 ## What to publish in the repository
 
-| Artifact | Owner | What it must answer |
+| File | Owner | Information |
 | --- | --- | --- |
-| `README.md` | maintainers | Purpose, supported OS/architectures, rolling MSRV policy, quick start, verification commands, and safe operational limits |
-| `LICENSE-MIT`, `LICENSE-APACHE`, notices | governance/legal | Patent and redistribution rights, plus any required third-party notices |
-| `SECURITY.md` | security response owner | Private reporting channels, supported versions, triage SLAs, EU CRA posture, and RustSec disclosure flow |
-| `SUPPORT.md` (or README section) | maintainers | Supported release lines, maintenance window, community vs commercial support, and deprecation policy |
-| `GOVERNANCE.md` | project lead | Decision rules, maintainer onboarding/emeritus rules, crates.io team ownership, and break-glass controls |
-| `CONTRIBUTING.md`, `AGENTS.md`, `CODEOWNERS` | maintainers | Local `just ci` workflow, coding/agent guardrails, dual-license notice, and mandatory reviewers for sensitive paths |
-| `CHANGELOG.md` and release notes | release automation (`release-plz`) | User-visible changes, MSRV bumps, breaking-change migration steps, and security fixes |
-| `docs/security/` | security lead | Threat model, cryptographic choices (`rustls`, `zeroize`), `unsafe`/FFI inventory, and deployment hardening |
+| `README.md` | Maintainers | Purpose, supported operating systems and architectures, MSRV, setup, checks, and safe limits |
+| `LICENSE-MIT`, `LICENSE-APACHE`, and notices | Governance or legal team | Patent rights, redistribution rights, and third-party notices |
+| `SECURITY.md` | Security response owner | Private reports, supported versions, initial response times, CRA obligations, and RustSec procedure |
+| `SUPPORT.md` or `README.md` | Maintainers | Supported releases, maintenance period, community and commercial support, and deprecation policy |
+| `GOVERNANCE.md` | Project lead | Decision rules, maintainer roles, crates.io team ownership, and emergency access |
+| `CONTRIBUTING.md`, `AGENTS.md`, and `CODEOWNERS` | Maintainers | Local checks, instructions for contributors and coding agents, license terms, and mandatory reviews |
+| `CHANGELOG.md` and release notes | `release-plz` | Changes that affect users, MSRV changes, migration steps, and security fixes |
+| `docs/security/` | Security lead | Threat model, cryptography (such as `rustls` and `zeroize`), `unsafe` code, foreign function interfaces, and deployment controls |
 
-Do not publish personal contact details without permission.
-Use GitHub Private Vulnerability Reporting, GitHub teams, and role mailboxes to preserve contact channels when personnel change.
+Do not publish a personal email address or phone number without consent. Use
+GitHub private vulnerability reporting, team accounts, and role email
+addresses. These channels stay available when a maintainer leaves.
 
 ## Repository and organization controls
 
-Apply these controls through GitHub Rulesets and Organization Security Configurations:
+Use GitHub Rulesets and Organization Security Configurations to apply the
+controls.
 
-- Require PRs, successful status checks, resolved conversations, and linear history.
-- Require CODEOWNER reviews for sensitive paths.
-- Dismiss previous approvals after new changes.
-- Restrict `v*` tags to the release App.
-- Require phishing-resistant MFA for organization members.
-- Give teams only necessary privileges.
-- Assign crates.io ownership to a GitHub Team (`github:org:team`).
-- Publish through crates.io OIDC Trusted Publishing.
-- Set top-level `permissions: contents: read`.
-- Pin each action to a 40-character commit SHA.
-- Audit workflows with `zizmor`.
-- Enable Secret Scanning Push Protection.
-- Keep release credentials and OIDC in protected GitHub Environments.
+- Make pull requests, status checks, conversation resolution, and linear
+  history mandatory. Make Code Owner review mandatory for sensitive paths.
+  Dismiss previous approvals when new commits change a pull request.
+  Limit updates to `v*` tags to the release GitHub App.
+- Make phishing-resistant multi-factor authentication mandatory for
+  organization members. Give each team only the necessary permissions.
+  Assign crates.io ownership to a GitHub team (`github:org:team`). Use crates.io
+  OIDC Trusted Publishing.
+- Set `permissions: contents: read` at the top of the workflow. Use each
+  action's full 40-character commit SHA. Check the workflow with `zizmor`.
+  Enable Secret Scanning Push Protection. Use protected GitHub environments
+  for release credentials and OIDC.
 
-## Release evidence packet
+## Release records
 
-For each production release, publish and keep these records:
+For each production release, publish and keep these records.
 
-1. An immutable `vX.Y.Z` tag and a `CHANGELOG.md` entry.
-2. API compatibility results from `cargo-semver-checks` and MSRV verification results.
-3. Binaries from `cargo auditable build --release --locked` and a `SHA256SUMS` file.
-4. A CISA 2026-compliant SBOM from the exact release target and features, without dev-dependencies.
-   Use CycloneDX (`cargo-cyclonedx`) or SPDX 2.3 (`cargo-sbom`).
-   Include component hashes, licenses, the SBOM tool name, transitive coverage, and generation context.
-5. SLSA v1.2 build and source provenance through GitHub Artifact Attestations (`actions/attest-build-provenance@v4`).
-   Bind artifact digests to the repository, commit, and release workflow.
-   Supply `gh attestation verify` instructions.
-6. Successful cross-platform test logs and `cargo-deny` and `cargo-audit` results.
-7. Documented `cargo-vet` exemptions with time limits.
+1. **Source and changes.** Give the immutable `vX.Y.Z` tag and the
+   `CHANGELOG.md` entry. Include the API and MSRV check results.
+2. **Binaries and checksums.** Build binaries with `cargo auditable build --release --locked`.
+   Include `SHA256SUMS`.
+3. **SBOM.** Use CycloneDX (`cargo-cyclonedx`) or SPDX 2.3 (`cargo-sbom`).
+   Use the target and features of the release. Exclude development
+   dependencies. Include component hashes, licenses, and the SBOM tool name.
+   Record the transitive dependencies and how the tool made the SBOM.
+4. **Build and source provenance.** Use GitHub Artifact Attestations
+   (`actions/attest-build-provenance@v4`). Link each artifact digest to the
+   repository, commit, and release workflow. Give the instructions for
+   `gh attestation verify`.
+5. **CI and audit results.** Include successful test logs for each platform.
+   Include results from `cargo-deny` and `cargo-audit`. Give the records of
+   `cargo-vet` exemptions and their time limits.
 
-## Start new or retrofit an existing project
+## Apply the controls to a project
 
-### 1. Inventory and assign owners
+### 1. Project inventory and owners
 
-1. List crates, binaries, container images, registries, supported platforms, maintainers, secrets, workflows, and downstream users.
-2. Assign a release owner.
-3. Assign a security-response owner.
-4. Add crates.io GitHub Team ownership.
+Make an inventory of crates, binaries, container images, registries,
+platforms, maintainers, secrets, workflows, and downstream users. Name a
+release owner. Name a security response owner. Assign crates.io ownership
+to a GitHub team.
 
-### 2. Close public-trust and governance gaps
+### 2. License, support, and governance
 
-1. Add `LICENSE-MIT` and `LICENSE-APACHE`.
-2. Add `SECURITY.md`.
-3. Enable GitHub Private Vulnerability Reporting.
-4. Add `CONTRIBUTING.md`, `AGENTS.md`, and `CODEOWNERS`.
-5. Document achievable support and MSRV policies.
+Add `LICENSE-MIT` and `LICENSE-APACHE`. Add `SECURITY.md`. Enable GitHub
+private vulnerability reporting. Add `CONTRIBUTING.md`, `AGENTS.md`, and
+`CODEOWNERS`. Publish the support and MSRV policies.
 
-### 3. Lock down paths to `main` and `release`
+### 3. Repository controls
 
-1. Enable branch and `v*` tag rulesets.
-2. Enable GitHub Immutable Releases.
-3. Enable Secret Scanning Push Protection.
-4. Give workflows only necessary permissions.
-5. Pin actions to full commit SHAs.
-6. Enforce the pins through the Actions policy.
-7. Add `zizmor` workflow scans.
-8. Configure Dependabot `groups:` and `cooldown:`.
+Enable branch rulesets and `v*` tag rulesets. Enable immutable releases.
+Enable Secret Scanning Push Protection. Set only the necessary workflow
+permissions. Make full commit SHAs mandatory for actions. Check workflows
+with `zizmor`. Configure Dependabot `groups:` and `cooldown:`.
 
-### 4. Make builds deterministic and modern
+### 4. Build controls
 
-1. Set `edition = "2024"`.
-2. Adopt a rolling MSRV policy.
-3. Commit `Cargo.lock`.
-4. Set Cargo `global-min-publish-age`.
-5. Enforce `[lints]` and `#[expect(..., reason = "...")]`.
-6. Use `--locked` in applicable `just ci` and GitHub Actions commands.
+Set `edition = "2024"`. Select a rolling MSRV policy. Commit `Cargo.lock`.
+Set Cargo's `global-min-publish-age`. Configure `[lints]` and use
+`#[expect(..., reason = "...")]` for exceptions. Use `--locked` in CI and
+`just ci` recipes where applicable.
 
-### 5. Layer supply-chain and release trust
+### 5. Dependency and release checks
 
-1. Enable `cargo-audit` and `cargo-deny`.
-2. Establish `cargo-vet` with imported peer audits and exemptions with time limits.
-3. Use `cargo vet --locked` in CI.
-4. Configure `release-plz` with crates.io OIDC Trusted Publishing.
-5. Add `cargo-auditable`, CISA 2026 SBOMs, and `actions/attest-build-provenance@v4`.
+Enable `cargo-audit` and `cargo-deny`. Configure `cargo-vet` with peer
+audits and exemptions with time limits. Use `cargo vet --locked` in CI.
+Configure releases with `release-plz` and crates.io OIDC Trusted Publishing.
+Use `cargo-auditable` for binaries. Generate a CISA 2026 SBOM. Add build
+attestations with `actions/attest-build-provenance@v4`.
 
-### 6. Operate, test, and improve continuously
+### 6. Tests and incident response
 
-1. Add `proptest`, `cargo-fuzz`, `cargo-mutants`, and Miri/Kani as the threat model requires.
-2. Rehearse a private advisory and RustSec submission.
-3. Each quarter, review `cargo-vet` and `deny.toml` expiration dates.
-4. For each incident, add an automated regression check.
+Select tests that apply to the threat model. Tools include `proptest`,
+`cargo-fuzz`, `cargo-mutants`, Miri, and Kani. Do an exercise for private
+disclosure and RustSec submission. Review `cargo-vet` and `deny.toml`
+expiration dates each quarter. Add a regression check after each incident.
 
-## Procurement and regulatory posture
+## Procurement and regulatory references
 
-Keep a procurement record that maps repository controls to user requirements:
+Keep records that link the repository controls to the applicable frameworks.
 
+- **US federal procurement.** Refer to NIST SP 800-218 (SSDF v1.1), SP 800-218A,
+  and the SP 800-218 Rev. 1 draft (SSDF v1.2). Use the final v1.1 as the
+  reference until NIST publishes the final v1.2.
 
+  OMB Memorandum M-26-05 replaced the general attestation requirement in
+  M-22-18 and M-23-16. The policy now uses risk to determine the applicable
+  requirements. An agency can make CISA attestations and SBOMs
+  mandatory in a contract. Refer to CISA's July 2026 Minimum Elements for
+  SBOMs. Get legal or compliance review before you sign an attestation.
+- **European Union.** Article 14 of the Cyber Resilience Act (CRA) sets
+  24-hour and 72-hour reporting deadlines for actively exploited
+  vulnerabilities. These obligations started on September 11, 2026.
 
-- **US Federal:** Map secure development controls to **NIST SP 800-218 (SSDF v1.1)** and the AI supplement **SP 800-218A**.
-  Monitor the **SP 800-218 Rev. 1 (SSDF v1.2) draft**.
-  Until v1.2 is final, use final v1.1 for the mapping.
-  **OMB Memorandum M-26-05** rescinded the universal M-22-18/M-23-16 mandate in favor of risk-based agency procurement.
-  Agencies can continue to require CISA Secure Software Development Attestations and machine-readable SBOMs through contracts.
-  These SBOMs must meet **CISA's July 2026 Minimum Elements** where the contract requires them.
-  Before you sign formal government attestations, get a legal and compliance review.
-- **European Union:** The Cyber Resilience Act applies to commercial manufacturers that put software on the EU market.
-  **Article 14** requires 24-hour and 72-hour reports for actively exploited vulnerabilities from **September 11, 2026**.
-  Full CE-marking, security-lifecycle, and SBOM requirements take effect on **December 11, 2027**.
-  Deferred Open-Source Steward requirements also apply from that date.
-  Automated SBOMs, `cargo-auditable`, and coordinated disclosure help teams assess effects within 24 hours.
-- **Public evidence:** Use the [OpenSSF Best Practices Badge](https://www.bestpractices.dev/), [OpenSSF Scorecard](https://scorecard.dev/), and [OpenSSF OSPS Baseline](https://baseline.openssf.org/).
-  These tools give users automated results and a structured control catalog for risk reviews.
+  Refer to the CRA for CE marking, software lifecycle, and SBOM obligations.
+  Refer to the CRA also for Open-Source Software Steward obligations.
+  These obligations apply from December 11, 2027.
+
+  Use SBOMs, `cargo-auditable`, and coordinated disclosure to help examine
+  the effects in 24 hours or less.
+- **Public project records.** The [OpenSSF Best Practices Badge](https://www.bestpractices.dev/),
+  [OpenSSF Scorecard](https://scorecard.dev/), and
+  [OpenSSF OSPS Baseline](https://baseline.openssf.org/) give adopters
+  information about project controls.
 
 ## Source documents
 

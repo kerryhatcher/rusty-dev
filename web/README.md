@@ -1,35 +1,61 @@
 # Documentation website
 
-This website uses [Astro](https://astro.build) and [Starlight](https://starlight.astro.build).
-The website gets its content from the Markdown files in the repository root.
-The `web/` directory does not keep copies of those files.
+The documentation website uses [Astro](https://astro.build) and
+[Starlight](https://starlight.astro.build). Astro reads the Markdown files in
+the repository root.
 
-To start the local website, use these commands:
+## Local development
+
+1. Change to the `web` directory.
+
+   ```bash
+   cd web
+   ```
+
+2. Install the dependencies.
+
+   ```bash
+   bun install
+   ```
+
+3. Start the development server.
+
+   ```bash
+   bun run dev
+   ```
+
+4. Open `http://localhost:4321/rusty-dev/`.
+
+The development server reloads the page when you save changes to a root Markdown
+file.
+
+Use this command to build the static website. The command writes the files to
+`web/dist/`.
 
 ```bash
-cd web
-bun install
-bun run dev      # http://localhost:4321/rusty-dev/ (edits to ../*.md reload live)
-bun run build    # static output in web/dist/
+bun run build
 ```
 
 ## How it works
 
-- `src/lib/docs.ts` reads `../*.md`. `README.md` supplies the home page.
-  Its **Contents** list specifies the guide sequence, sidebar labels, and page descriptions.
-  The website also publishes root `.md` files outside that list, after the listed files.
-- `src/content.config.ts` has a custom content loader.
-  The loader gets each page title from the file's `# H1`. The source files do not need frontmatter.
-  The loader changes `other-guide.md#anchor` links to website URLs.
-- `src/pages/[file].ts` supplies each source file without changes. For example, it supplies `/ci-cd.md`.
-- `src/pages/llms.txt.ts` makes [`/llms.txt`](https://llmstxt.org).
-  This file lists the source Markdown files and their descriptions.
-- `src/pages/llms-full.txt.ts` makes `/llms-full.txt`. This file contains all guides.
+- `src/lib/docs.ts` reads the root Markdown files. The website uses
+  `README.md` as the home page. The **Contents** list sets the guide sequence,
+  sidebar labels, and page descriptions. The website shows the other root
+  Markdown files after the guides in **Contents**.
+- `src/content.config.ts` uses the first heading of each file as its page
+  title. This procedure makes frontmatter optional. The content loader changes
+  links such as `other-guide.md#anchor` to site URLs.
+- `src/pages/[file].ts` serves each source file without changes. For example,
+  use `/ci-cd.md` to get `ci-cd.md`.
+- `src/pages/llms.txt.ts` generates [`/llms.txt`](https://llmstxt.org).
+  This index gives a link and a description for each Markdown file.
+- `src/pages/llms-full.txt.ts` combines the guides in `/llms-full.txt`.
 
 ## Deployment
 
-The default deployment uses GitHub Pages at `https://kerryhatcher.github.io/rusty-dev/`.
-For a different deployment, set these variables for the build:
+The default site URL is `https://kerryhatcher.github.io/rusty-dev/`.
+If you deploy to a different site, change `SITE_URL` and `BASE_PATH`.
+Set these values when you build the website.
 
 ```bash
 SITE_URL=https://docs.example.com BASE_PATH=/ bun run build

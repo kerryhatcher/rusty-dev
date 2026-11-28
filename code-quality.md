@@ -1,35 +1,36 @@
-# Code Quality Gates
+# Code Quality Checks
 
-Apply the automated quality gates to each Rust change before the change reaches `main`.
-Use `just` for local checks. CI uses the same gates with `--locked`.
+Do the code quality checks before you merge changes into `main`. Use the
+`just` recipes locally. Continuous integration (CI) does the same checks and
+uses `--locked` where applicable.
 
 ## Formatting: `rustfmt`
 
 ```bash
-# Verify (CI — does not modify files)
+# Do the CI format check. The command does not change files.
 cargo fmt --check
 
-# Fix (local — reformats in place)
+# Format the local files.
 cargo fmt
 ```
 
-With `edition = "2024"`, `rustfmt` uses the 2024 style edition. This edition changes the sequence and format of some expressions.
-If an edition migration must keep the previous format, set `style_edition` in `rustfmt.toml`.
+With `edition = "2024"` in `Cargo.toml`, `rustfmt` uses the 2024 format rules.
+If you must keep the previous format during an edition change, set `style_edition` in `rustfmt.toml`.
+Use the same version of `rustfmt` locally and in CI. Specify the version in
+[`rust-toolchain.toml`](scaffolding.md#toolchain-pinning-rust-toolchaintoml).
 
-Pin the toolchain in `rust-toolchain.toml`. See [Project Scaffolding](scaffolding.md#toolchain-pinning-rust-toolchaintoml).
-The pin keeps local output and CI output the same.
-CI starts `cargo fmt --check`. If a file has an incorrect format, the check fails.
-Before you push a change, use format-on-save or start `just fmt-fix`.
+CI uses `cargo fmt --check`. The check fails if a file has an incorrect format.
+Before you push a change, use `just fmt-fix` or configure your editor to format on save.
 
 ## Linting: `clippy` and `rustc`
 
 ```bash
-# Run clippy across all targets (lib, bins, tests, benches, examples) and features
+# Start Clippy for all targets and features.
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-The `-D warnings` flag changes each warning to a compiler error.
-The compiler applies the `[lints]` policy in `Cargo.toml`:
+With `-D warnings`, a warning causes the lint check to fail. The `[lints]`
+section in `Cargo.toml` sets the lint policy.
 
 ```toml
 [lints.rust]
@@ -46,18 +47,23 @@ todo = "warn"
 undocumented_unsafe_blocks = "warn"
 ```
 
-### What each tier enforces
+### Lint groups and priorities
 
-- **`[lints.rust]`** sets compiler checks, such as `unsafe_code = "forbid"` and `unused_crate_dependencies = "warn"`.
-- **`clippy::all` and `clippy::pedantic`** check for defects, performance problems, and Rust style errors.
-  Set `priority = -1` to let individual lints at priority `0` override these groups.
-- **Selected `restriction` lints** apply specific policies. These include `allow_attributes`, `allow_attributes_without_reason`, `dbg_macro`, `todo`, and `undocumented_unsafe_blocks`.
-  These policies do not enable the experimental `nursery` lints. New Rust releases can cause incorrect CI failures with those lints.
+- `[lints.rust]` sets compiler lints. Examples include
+  `unsafe_code = "forbid"` and `unused_crate_dependencies = "warn"`.
+- `clippy::all` and `clippy::pedantic` check for defects, performance issues,
+  and Rust style. Set their priority to `-1`. An individual lint at priority
+  `0` can then override these settings.
+- Select individual `restriction` lints for the project. Examples include
+  `allow_attributes`, `allow_attributes_without_reason`, `dbg_macro`, `todo`,
+  and `undocumented_unsafe_blocks`.
+- Do not make experimental `nursery` lints mandatory in CI. They can give
+  false positives after a Rust update.
 
-### Suppression discipline with `#[expect]`
+### Lint exceptions with `#[expect]`
 
-Do not suppress a lint with an undocumented `#[allow(...)]` attribute.
-For Rust 1.81 or later, put `#[expect(..., reason = "...")]` on the applicable expression or item:
+Do not use `#[allow(...)]` without a `reason` value. If a lint does not apply to an item,
+add `#[expect(..., reason = "...")]` to that item. Rust 1.81 or later supports this attribute.
 
 ```rust
 #[expect(
@@ -68,82 +74,85 @@ For Rust 1.81 or later, put `#[expect(..., reason = "...")]` on the applicable e
 let pct = used.clamp(0.0, 100.0) as u8;
 ```
 
-The compiler applies two checks:
+The compiler and Clippy give these diagnostics.
 
-1. If you do not supply `reason = "..."`, `clippy::allow_attributes_without_reason` fails.
-2. If a change removes the cause of the lint, `rustc` reports `unfulfilled_lint_expectations`.
-   Thus, the compiler identifies suppression attributes that the code no longer needs.
+- `clippy::allow_attributes_without_reason` reports an attribute without a `reason` value.
+- If the original lint no longer applies, `rustc` gives an
+  `unfulfilled_lint_expectations` warning. Remove the exception when this occurs.
 
-## Documentation & SemVer gates
+## Documentation and API compatibility checks
 
-### Broken doc-link and rustdoc validation
+### Documentation checks with `rustdoc`
 
 ```bash
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 ```
 
-This command checks intra-doc links, HTML, Markdown, and warnings about absent crate documentation.
-It finds problems before docs.rs builds a release.
+This command treats rustdoc warnings as errors. Examples include warnings
+for broken links and incorrect HTML in doc comments. The CI check occurs
+before docs.rs builds the release.
 
 ### API compatibility: `cargo-semver-checks`
 
-For published libraries, use [`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks).
-The tool compares the current `rustdoc` JSON with the latest crates.io release.
-It finds some API compatibility problems, such as removed public items, stricter trait bounds, and removed `Send` or `Sync` auto-traits.
+For a published library, use [`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks).
+The command compares the current `rustdoc` JSON with the latest crates.io release.
+It can identify changes such as removal of a public item or stricter trait
+bounds. It can also identify removal of an auto trait such as `Send` or `Sync`.
 
 ```bash
-# Against the latest crates.io release (the default baseline)
+# Use the latest crates.io release as the default baseline.
 cargo semver-checks
 
-# Against the point where your branch left main, so only your branch's changes
-# are judged (as CI does). Comparing with `origin/main` directly would report
-# items that main added since you branched as "removed". Use `major` instead of
-# `minor` when the PR title is marked breaking (`feat!:`).
+# Use the merge base with main to check only the changes from this branch.
+# A comparison with origin/main can report new items on main as removed.
+# If the pull request title has the ! marker, use major in place of minor.
 git fetch origin main
 cargo semver-checks --baseline-rev "$(git merge-base HEAD origin/main)" --release-type minor
 ```
 
-`cargo-semver-checks` rejects the `--locked` flag.
-In CI, the [`semver` job](ci-cd.md#semver--public-api-compatibility-libraries) compares each PR with its base commit.
-The job accepts an intentional API break only if the PR title includes `!`.
+`cargo-semver-checks` rejects the `--locked` flag. The CI
+[`semver` job](ci-cd.md#semver--public-api-compatibility-libraries) compares each
+pull request with its base commit. The job permits intentional incompatible changes
+only if the pull request title contains the Conventional Commits `!` marker.
 
 ## The `justfile`
 
-A `justfile` gives developers and CI the same commands. Each recipe has a description:
+Use the `justfile` to give developers and CI the same commands. The comments
+give the purpose of each recipe.
 
 ```makefile
-# List available recipes by default.
+# Show the recipes by default.
 default:
     @just --list
 
-# Check formatting without modifying files.
+# Do the format check without changes to files.
 fmt:
     cargo fmt --check
 
-# Reformat in place.
+# Format the files.
 fmt-fix:
     cargo fmt
 
-# Lint all targets and features, treating warnings as errors.
+# Lint all targets and features. Treat warnings as errors.
 lint:
     cargo clippy --all-targets --all-features --locked -- -D warnings
 
-# Verify rustdoc builds cleanly with no broken intra-doc links.
+# Build the API documentation. Include the check for broken links.
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 
-# Run the test suite (nextest + doctests; omit `cargo test --doc` if the crate has no `src/lib.rs`).
+# Start the tests. If the crate has no src/lib.rs, omit cargo test --doc.
 test:
     cargo nextest run --locked
     cargo test --doc --locked
 
-# Run every check. Fails fast on the first failing recipe.
+# Start all checks. The command stops if a recipe fails.
 ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 ```
 
-## What the gates protect
+## Check reference
 
-| Gate | Command | What it protects |
+| Recipe | Command | Purpose |
 |------|---------|------------------|
 | `just fmt` | `cargo fmt --check` | Consistent 2024-edition formatting |
 | `just lint` | `cargo clippy --all-targets --all-features --locked -- -D warnings` | Correctness, style, documented `#[expect]` reasons |
@@ -157,17 +166,17 @@ ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 | `just vet` | `cargo vet --locked` | Supply-chain audit and exemption policy |
 | `just geiger` | `-cargo geiger` | Unsafe usage metrics (informational) |
 
-## Installing the tools
+## Tool installation
 
-For local installation, use [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall).
-This tool installs verified prebuilt binaries. You do not have to compile each tool from source.
+Use [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall) to install
+prebuilt tools. To compile the tools from source, use `cargo install --locked`.
 
 ```bash
-# Install cargo-binstall once, then fetch prebuilt CLI binaries rapidly:
+# Install cargo-binstall before you install prebuilt tools.
 cargo install cargo-binstall --locked
 cargo binstall -y just cargo-nextest cargo-semver-checks cargo-audit cargo-msrv cargo-deny cargo-vet zizmor cargo-geiger
 
-# Or compile from source (always pass --locked so tools build with tested deps):
+# To compile from source, use the lockfile from each tool's package.
 cargo install --locked just cargo-nextest cargo-semver-checks cargo-audit cargo-msrv cargo-deny cargo-vet zizmor cargo-geiger
 # trivy: https://trivy.dev/latest/getting-started/installation/
 ```

@@ -1,9 +1,9 @@
-# Project Scaffolding
+# Project Configuration
 
-The `Cargo.toml` file identifies a Rust project.
-Set its metadata, edition, lints, and constraints at the start of the project.
+`Cargo.toml` records the crate metadata, Rust edition, lints, and requirements
+for dependencies. Set these values when you create the crate.
 
-## The `Cargo.toml` skeleton
+## The `Cargo.toml` template
 
 ```toml
 [package]
@@ -24,17 +24,18 @@ exclude = ["docs/", "assets/", ".github/", "justfile"]
 
 | Field | Purpose |
 |-------|---------|
-| `edition` | Use `"2024"` (stabilized in Rust 1.85). Enables Cargo Resolver v3 (MSRV-aware dependency resolution), `rustfmt` 2024 style defaults, `unsafe_op_in_unsafe_fn` warnings, `unsafe extern` blocks, and `#[unsafe(...)]` attributes. |
-| `rust-version` | The **minimum supported Rust version** (MSRV). Declare a deliberate rolling floor (for example, N-4 / ~6 months behind current stable `1.100`, such as `"1.96"`) so Cargo's resolver and CI enforce it. See [MSRV Management](msrv.md). |
-| `license` | Use `"MIT OR Apache-2.0"` — the standard dual-license in the Rust ecosystem. Required (along with `description`) for `cargo publish`. See [licensing](#licensing). |
-| `repository` | Link to the source. `cargo publish` warns if none of `repository`, `homepage`, or `documentation` is set, and crates.io provenance links expect it. |
-| `keywords` / `categories` | Help people discover the crate on crates.io (up to 5 each). Keep them accurate. |
-| `exclude` | Repo-only files to omit from the published `.crate` tarball. Inspect the final file list with `cargo package --list`. |
+| `edition` | Set the value to `"2024"`. Rust 1.85 added support for this edition. It enables the 2024 format defaults, `unsafe_op_in_unsafe_fn` warnings, `unsafe extern` blocks, and `#[unsafe(...)]` attributes. Cargo selects Resolver v3 by default if the root package uses Edition 2024. In a virtual workspace, set `resolver = "3"` in `[workspace]`. Refer to the [MSRV guide](msrv.md#how-cargo-resolver-v3-uses-the-msrv). |
+| `rust-version` | Set the minimum supported Rust version (MSRV). For example, set `"1.96"` for an N-4 policy when stable is `1.100`. Cargo Resolver v3 and CI use this value. Refer to the [MSRV guide](msrv.md). |
+| `license` | Set the value to `"MIT OR Apache-2.0"`. For `cargo publish`, a license and a description are necessary. Refer to [Licensing](#licensing). |
+| `repository` | Set the URL of the source repository. `cargo publish` gives a warning when `repository`, `homepage`, and `documentation` are all absent. Crates.io uses the URL for provenance links. |
+| `keywords` and `categories` | Specify applicable values to help users find the crate on crates.io. Each field can contain up to five values. |
+| `exclude` | Specify the files that Cargo must omit from the `.crate` archive. Use `cargo package --list` to examine the file list. |
 
 ## Toolchain pinning (`rust-toolchain.toml`)
 
-The `rust-version` field specifies the earliest supported compiler.
-A toolchain pin in `rust-toolchain.toml` makes developers and CI use the same `rustc`, `rustfmt`, and `clippy` releases:
+`rust-version` identifies the earliest toolchain that the crate supports.
+Use `rust-toolchain.toml` to set the versions of `rustc`, `rustfmt`, and Clippy
+for developers and continuous integration (CI).
 
 ```toml
 # rust-toolchain.toml
@@ -43,17 +44,18 @@ channel = "1.100.0"
 components = ["rustfmt", "clippy"]
 ```
 
-When Rust publishes a new release, review and update `channel`.
-Dependabot does not update `rust-toolchain.toml`. Renovate can update it.
-In the CI MSRV job, set `RUSTUP_TOOLCHAIN` explicitly.
-This prevents `rust-toolchain.toml` from overriding the MSRV compiler.
-See [MSRV Management](msrv.md#enforcing-msrv-in-ci).
+Update `channel` when you select a new Rust release. Dependabot does not update
+`rust-toolchain.toml`. Renovate can update this file.
 
-To follow the latest stable release automatically, remove the file or set `channel = "stable"`.
+In the CI job for the MSRV, set `RUSTUP_TOOLCHAIN` to the MSRV. This value has
+priority over `rust-toolchain.toml`. Refer to [Enforcing MSRV in CI](msrv.md#enforcing-msrv-in-ci).
+
+To use the latest stable version automatically, set `channel = "stable"`.
+You can also omit `rust-toolchain.toml` if the default toolchain is stable.
 
 ## Lints
 
-Set the `rustc` and `clippy` lints in `Cargo.toml`:
+Configure the `rustc` and Clippy lints in `Cargo.toml`.
 
 ```toml
 [lints.rust]
@@ -70,36 +72,38 @@ todo = "warn"
 undocumented_unsafe_blocks = "warn"
 ```
 
-In a multi-crate workspace, define `[workspace.lints.rust]` and `[workspace.lints.clippy]` in the root `Cargo.toml`.
-In each member crate, inherit these lints:
+If the workspace has more than one crate, define `[workspace.lints.rust]` in the root `Cargo.toml`.
+Define `[workspace.lints.clippy]` in the same file.
+Set `workspace = true` in the `[lints]` section of each member crate.
 
 ```toml
 [lints]
 workspace = true
 ```
 
-### Why this exact lint setup?
+### Lint groups and priorities
 
-- Set `priority = -1` on the `all` and `pedantic` groups.
-  Cargo requires a lower priority for groups than for individual lints, which have priority `0` by default.
-  Thus, individual settings can override group settings without conflicts.
-- Do not use `nursery` in mandatory CI gates.
-  These experimental lints can cause incorrect failures or behavior changes with the six-week Rust release cycle.
-  Use `all`, `pedantic`, and selected `restriction` lints such as `dbg_macro`, `todo`, and `undocumented_unsafe_blocks`.
-- Set `unused_crate_dependencies = "warn"` to identify declared dependencies that the code does not import.
-  Cargo 1.100 also supplies unused-dependency diagnostics.
+- Set `priority = -1` for the `all` and `pedantic` groups. Individual lints
+  at the default priority of `0` can then override the group settings.
+- Do not make the Clippy `nursery` group mandatory in CI. Its experimental
+  lints can give false positives or change in a stable Rust release.
+- Select individual `restriction` lints for your policy. Examples include
+  `dbg_macro`, `todo`, and `undocumented_unsafe_blocks`.
+- Set `unused_crate_dependencies = "warn"` to identify dependencies that
+  your code does not import. Cargo 1.100 also gives diagnostics for unused
+  dependencies.
 
-In CI, start Clippy with `-D warnings`. Each warning then causes a build failure:
+Use `-D warnings` in CI. With this flag, a Clippy warning causes the check to fail.
 
 ```bash
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-### Suppressing lints with `#[expect(..., reason = "...")]`
+### Lint exceptions with `#[expect]`
 
-If a lint is incorrect for an item, use the `#[expect]` attribute with a `reason` string.
-Rust 1.81 introduced this attribute.
-The `clippy::allow_attributes` and `clippy::allow_attributes_without_reason` lints enforce this policy:
+If a lint does not apply to an item, add a `#[expect]` attribute. Set its `reason` value.
+Rust 1.81 or later supports the attribute. The Clippy lints
+`allow_attributes` and `allow_attributes_without_reason` enforce this policy.
 
 ```rust
 #[expect(
@@ -110,67 +114,67 @@ The `clippy::allow_attributes` and `clippy::allow_attributes_without_reason` lin
 let pct = used.clamp(0.0, 100.0) as u8;
 ```
 
-If the code no longer causes the expected lint, `#[expect(...)]` causes an `unfulfilled_lint_expectations` compiler warning.
-Thus, maintainers can remove unnecessary suppressions. An `#[allow(...)]` attribute does not supply this check.
+`#[expect]` causes an `unfulfilled_lint_expectations` warning if the original
+lint no longer applies. Remove the exception when you get this warning.
+`#[allow]` stays in the code without a warning when the original lint no
+longer applies.
 
-## Forbidding unsafe code
+## Restrict `unsafe` code
 
-Set `unsafe_code = "forbid"` in `[lints.rust]`, or use `#![forbid(unsafe_code)]` at the crate root.
-The compiler then refuses `unsafe` blocks, also for blocks from macro expansions.
+Set `unsafe_code = "forbid"` in `[lints.rust]`. As an alternative, add
+`#![forbid(unsafe_code)]` at the crate root. The compiler rejects `unsafe`
+blocks. It also rejects these blocks in macro expansions.
 
-If FFI or low-level primitives need `unsafe`, change the applicable policy to `"warn"` or `"allow"`.
-Keep the Edition 2024 `unsafe_op_in_unsafe_fn` warning active.
-Set `clippy::undocumented_unsafe_blocks = "deny"`.
-Each `unsafe` block then needs a `// SAFETY:` comment that explains its invariant.
+Some foreign function interfaces (FFIs) or low-level primitives make `unsafe` necessary.
+If `unsafe` is necessary in a reviewed module, set `unsafe_code = "deny"` in `[lints.rust]`.
+Use `#[allow(unsafe_code)]` only on that module. The compiler rejects
+this exception when the lint level is `"forbid"`. Keep the Edition 2024 warning
+`unsafe_op_in_unsafe_fn` active. Set `clippy::undocumented_unsafe_blocks = "deny"`
+to make a `// SAFETY:` comment mandatory for each `unsafe` block.
 
 ## Dependency declarations
 
-Use the Edition 2024 MSRV-aware resolver for dependency declarations:
+Declare the dependencies in `Cargo.toml`.
 
 ```toml
 [dependencies]
-# Standard semver range — accepts 1.x updates while excluding 2.0.
-# With Edition 2024 (Resolver v3), `cargo update` automatically prefers
-# versions compatible with your `package.rust-version`.
+# This range permits 1.x updates. It excludes 2.0.
+# Cargo Resolver v3 gives priority to versions that support package.rust-version.
 serde = { version = "1", features = ["derive"] }
 
-# Disable default features when you only need a subset.
+# Disable default features if only some of the features are necessary.
 toml = { version = "0.8", default-features = false, features = ["parse"] }
 
-# Opt out of C dependencies when possible. rust_backend routes through
-# pure-Rust miniz_oxide instead of libz-sys, keeping a C toolchain out
-# of the build and unsafe FFI out of the tree.
+# The rust_backend feature uses miniz_oxide in place of libz-sys.
+# It removes the need for a C toolchain and an unsafe FFI call to libz-sys.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 ```
 
-### Rules of thumb
+### Dependency rules
 
-1. Use standard semver ranges such as `"1"` and `"0.8"`.
-2. Avoid `<x.y` upper bounds in libraries unless a known defect requires one.
-   Upper bounds can prevent version unification and security patches for downstream users.
-   Resolver v3 gives preference to dependencies compatible with `rust-version`.
-   See [resolver limits](msrv.md#resolver-limits-why-the-ci-gate-is-still-required).
-3. If you need only some features, disable default features.
-   Each enabled feature increases the dependency graph and audit scope.
-4. Prefer pure-Rust backends such as `rustls`, `miniz_oxide`, and `gix` to C wrappers.
-   Examples of C wrappers are `openssl-sys`, `libz-sys`, and `libgit2-sys`.
-   Pure-Rust backends simplify cross-compilation and remove C memory-safety risks.
+1. Use standard Semantic Versioning ranges, for example `"1"` and `"0.8"`.
+2. Do not set a maximum minor version with a constraint such as `<x.y` in libraries.
+   This constraint can prevent users from using one dependency version or getting a
+   security fix. Resolver v3 gives priority to versions that support the MSRV.
+   If a known incompatible version has incorrect or missing MSRV metadata, set a maximum version.
+   Record the condition for removal of that constraint.
+3. If you use only some features, disable the default features. Each enabled
+   feature can add dependencies that you must audit.
+4. Use a pure-Rust backend when possible. Examples include `rustls`,
+   `miniz_oxide`, and `gix`. A pure-Rust backend can let you cross-compile without a C toolchain or interface.
 
 ## Licensing
 
-The Rust ecosystem standard is **dual-licensed under MIT OR Apache-2.0**:
+Rust projects commonly use `MIT OR Apache-2.0`. Users can select one of the two licenses.
+The Apache 2.0 license gives a patent grant. The MIT license is compatible
+with GPLv2-only projects.
 
-- Users can choose which license to follow.
-- Apache-2.0's patent grant protects contributors and users.
-- MIT remains compatible with GPLv2-only consumers.
-
-Include both `LICENSE-MIT` and `LICENSE-APACHE` files in the repository root,
-and state in `CONTRIBUTING.md` that contributions are dual-licensed under the
-same terms.
+Put `LICENSE-MIT` and `LICENSE-APACHE` in the repository root. In
+`CONTRIBUTING.md`, record that the same license terms apply to contributions.
 
 ## Dev-dependencies
 
-Keep `[dev-dependencies]` minimal:
+Keep only the necessary dependencies in `[dev-dependencies]`.
 
 ```toml
 [dev-dependencies]
@@ -178,17 +182,16 @@ tempfile = "3"    # temporary directories for integration tests
 proptest = "1"    # property-based testing
 ```
 
-Release binaries do not link dev-dependencies. In `cargo-vet`, this corresponds to `safe-to-deploy`.
-However, their build scripts, procedural macros, and test helpers execute arbitrary code on developer computers and CI runners.
-This corresponds to `safe-to-run`.
-Review dev-dependencies with `cargo-vet`.
-Scan them with `cargo-deny` and `cargo-audit`.
+Cargo does not link development dependencies into release binaries. Their
+build scripts (`build.rs`), procedural macros, and test helpers can start code
+on developer computers and CI runners. In `cargo-vet`, use the `safe-to-run`
+criterion for these dependencies. Include them in `cargo-deny` and
+`cargo-audit` checks.
 
 ## Binary and library targets
 
-Cargo finds `src/lib.rs` and `src/main.rs` automatically and uses the package name for these targets.
-Most crates do not need explicit target tables.
-If you change a binary name or use a custom path, add `[[bin]]`:
+Cargo finds `src/lib.rs` and `src/main.rs` automatically. It uses the package
+name for the default binary. If you change the binary name or path, add `[[bin]]`.
 
 ```toml
 [[bin]]
@@ -196,9 +199,9 @@ name = "my-tool"
 path = "src/main.rs"
 ```
 
-If the project is primarily a CLI binary, put its core logic in `src/lib.rs`.
-Keep `src/main.rs` as a small entry point.
-This structure permits `cargo test --doc` and simplifies unit, property, fuzz, and integration tests.
+If the project is a command-line tool, put the main logic in `src/lib.rs`.
+Keep only the entry point in `src/main.rs`. This structure lets you use
+`cargo test --doc` and add unit, property, fuzz, and integration tests.
 
 ## Further reading
 

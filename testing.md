@@ -1,35 +1,34 @@
 # Testing Strategy
 
-A Rust project needs tests at different levels.
-Use these tests to find regressions, boundary-case panics, and unexpected behavior changes before a release.
-A line-coverage percentage alone is not sufficient.
+Use different types of tests to find regressions, panics, and changes in
+behavior before a release. Line coverage shows which code the tests execute.
 
-## Fast, isolated execution: `cargo-nextest` + doctests
+## Test commands
 
-Standard `cargo test` executes the tests in one shared process for each test binary.
-Changes to global state or the environment can cause interference between tests.
-Use [`cargo-nextest`](https://nexte.st/) as the primary runner.
-Also use `cargo test --doc`, because `nextest` does not execute rustdoc doctests:
+For each test binary, `cargo test` uses one process for all tests. Changes to
+global state or environment variables can affect other tests in that process.
+Use [`cargo-nextest`](https://nexte.st/) for the main test suite. If the crate
+has a library target, use `cargo test --doc` for doctests.
 
 ```bash
 cargo nextest run --locked
-# Run doctests when the package has a library target (`src/lib.rs`);
-# binary-only packages without `src/lib.rs` should omit this step.
+# If the package has a library target (src/lib.rs), start the doctests.
+# If the package has only a binary target, omit this command.
 cargo test --doc --locked
 ```
 
 ### Why `cargo-nextest`?
 
-- Each test has its own OS process.
-  Panics, aborts, directory changes, and leaked threads do not affect other test processes.
-- On multi-core runners, execution can be up to three times faster.
-  `cargo-nextest` supplies slow-test warnings, leak detection, timeouts, and JUnit XML output for CI records.
-- For crates with a library target, keep `cargo test --doc --locked`.
-  This command verifies that the `///` documentation examples compile and pass.
+- `cargo-nextest` uses one operating system process for each test. A panic,
+  abort, working directory change, or thread leak stays in that process.
+- `cargo-nextest` can complete tests up to three times faster on multi-core
+  runners. It also gives slow-test warnings, detects leaks, and writes JUnit XML.
+- `cargo test --doc --locked` compiles and executes the applicable examples
+  in the API documentation of a library target.
 
 ## Unit tests
 
-Put unit tests in a `mod tests` block beside the applicable code:
+Put unit tests in a `mod tests` block next to the code.
 
 ```rust
 // src/config.rs
@@ -54,18 +53,19 @@ mod tests {
 
 ### Rules for unit tests
 
-1. Verify observable behavior through inputs and outputs.
-   A `mod tests` child module can also call private helpers. Do not make tests depend on internal structure unnecessarily.
-2. Where possible, verify one behavior in each test.
-   For example, `name_defaults_when_missing` verifies the default for an absent name.
-3. Include empty strings, zero values, boundary values, malformed UTF-8, incorrect types, and absent fields.
-   Add a test for each fallback branch.
-4. For exact float comparisons, use `#[expect(clippy::float_cmp, reason = "...")]`.
-   Explain why exact equality is correct.
+1. Write assertions for inputs and outputs. A test in `mod tests` can call
+   private functions in the parent module.
+2. If possible, use one test for each behavior. For example,
+   `name_defaults_when_missing` checks the default for a missing name.
+3. Add tests for empty strings, zero, limit values, incorrect UTF-8, incorrect types, and missing fields.
+4. Add a test for each fallback branch.
+5. If an assertion compares exact floating-point values, add
+   `#[expect(clippy::float_cmp, reason = "...")]`. In `reason`, record why the test uses exact equality.
 
 ## Integration and CLI tests
 
-Put integration tests in `tests/`. These tests use the public library API or compiled binary:
+Put integration tests in `tests/`. These tests use the public API or start the
+compiled binary.
 
 ```rust
 // tests/cli.rs
@@ -95,24 +95,25 @@ fn valid_input_prints_configured_name() {
 }
 ```
 
-### Key patterns
+### Integration test methods
 
-- Use `env!("CARGO_BIN_EXE_<name>")` to start the binary that Cargo compiled for the test.
-  Alternatively, use [`assert_cmd`](https://docs.rs/assert_cmd) or [`snapbox`](https://docs.rs/snapbox) for CLI assertions.
-- Use [`insta`](https://insta.rs/) for snapshots of large JSON output, diagnostics, or CLI output.
-  Review expected output with `cargo insta review`.
-- Set the environment on the child `Command` with `.env()`, `.env_remove()`, or `.env_clear()`.
-  Control `HOME`, `XDG_CONFIG_HOME`, `APPDATA`, and application variables there.
-  Do not call `std::env::set_var` or `remove_var` in multi-threaded tests.
-  In Edition 2024, these functions are `unsafe` because process-wide environment changes can cause races between threads.
-- Use `tempfile::tempdir()` for file tests. The directory is removed automatically on drop.
+- Use `env!("CARGO_BIN_EXE_<name>")`, [`assert_cmd`](https://docs.rs/assert_cmd),
+  or [`snapbox`](https://docs.rs/snapbox) to start the test binary that Cargo compiled.
+- Use [`insta`](https://insta.rs/) to save snapshots for large JSON, diagnostic messages, or CLI output.
+  Review snapshots with `cargo insta review`.
+- Set the environment on the child `Command`. Use `.env()`, `.env_remove()`,
+  or `.env_clear()` for `HOME`, `XDG_CONFIG_HOME`, `APPDATA`, and application variables.
+- Do not call `std::env::set_var` or `std::env::remove_var` in multithreaded tests.
+  In Edition 2024, these functions are `unsafe`. Changes to process-wide
+  environment variables can cause a race condition.
+- Use `tempfile::tempdir()` in filesystem tests. It removes a temporary
+  directory when its handle goes out of scope.
 
 ## Property-based testing
 
-For parsers, state machines, and boundary arithmetic, use [`proptest`](https://docs.rs/proptest).
-Property-based testing examines thousands of generated inputs.
-For example, `any::<f64>()` includes `NaN` and `±Infinity`.
-The tool reduces failed inputs to small reproducers:
+Use [`proptest`](https://docs.rs/proptest) for parsers, state machines, and
+calculations at limits. It generates many inputs and reduces a failure to a
+small example. For example, `any::<f64>()` can generate `NaN` and `±Infinity`.
 
 ```rust
 use proptest::prelude::*;
@@ -128,36 +129,36 @@ proptest! {
 
 ## Mutation testing, coverage, and `unsafe` verification
 
-- **Mutation testing ([`cargo-mutants`](https://mutants.rs/))** makes small changes to program behavior.
-  Examples include a change from `<` to `<=`, a removed branch, or an early return.
-  The tool verifies that tests fail after these changes.
-  Use it at specified intervals or on changed lines with `cargo mutants --in-diff git.diff`.
-  This finds weak tests that high line coverage can hide.
-- **Code coverage ([`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov))** uses LLVM source-based instrumentation.
-  Use `cargo llvm-cov nextest` to find error paths and boundary cases that tests do not execute.
-  Use coverage to find gaps in tests.
-- **Miri and Kani** examine undefined behavior and invariants.
-  If the crate has `unsafe` blocks, start `cargo +nightly miri test` in CI.
-  Miri detects aliasing violations, uninitialized reads, and incorrect pointer provenance.
-  For critical invariants, also consider [Kani](https://model-checking.github.io/kani/) bounded model checking.
+- [`cargo-mutants`](https://mutants.rs/) changes the code and checks if the test
+  suite detects the change. For example, it can change `<` to `<=`, remove a
+  branch, or make a function return early. Use it at intervals or for a
+  change with `cargo mutants --in-diff git.diff`. This can identify defects in
+  a test suite with high line coverage.
+- [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov) measures code coverage.
+  Use `cargo llvm-cov nextest` to find error paths and edge cases that the
+  tests do not execute.
+- If the crate contains `unsafe` blocks, use `cargo +nightly miri test` in CI.
+  Miri can identify aliasing violations, uninitialized reads, and incorrect
+  pointer provenance. For critical invariants, you can use bounded model checking
+  with [Kani](https://model-checking.github.io/kani/).
 
-## Testing philosophy
+## Regression tests
 
-### A bug fix ships with the regression test that would have caught it
-
-1. Write a test that reproduces the defect.
-2. Verify that the test fails.
+1. Write a regression test that detects the defect.
+2. Make sure that the test fails before the code correction.
 3. Correct the code.
-4. Verify that the test passes.
+4. Make sure that the test gives a satisfactory result.
 
-The PR diff supplies evidence of the defect and its correction.
+Include the test and the code change in the same pull request.
 
 ### Never panic on untrusted input
 
-A panic on malformed external input can cause denial of service in a library or CLI tool.
-Possible causes include `unwrap`, `expect`, and out-of-bounds slice indexing.
-Verify that hostile, truncated, empty, and incorrectly typed inputs return structured exit codes.
-Make sure that these inputs do not cause a Rust panic backtrace:
+A panic on malformed external input can cause a denial of service.
+`unwrap`, `expect`, and a slice index outside its limits can cause panics.
+
+Add tests for hostile, truncated, empty, and incorrectly typed inputs. Make
+sure that each test gives the expected exit code. Make sure that the output
+contains no Rust panic backtrace.
 
 ```rust
 #[test]
@@ -170,10 +171,16 @@ fn invalid_json_returns_usage_error_without_panicking() {
 }
 ```
 
-### Test precedence and fallback chains
+### Configuration priority
 
-If configuration has different sources, do a test of each override pair.
-Use this sequence of precedence: CLI flags, environment variables, configuration file, then built-in defaults.
+Use this order of priority for configuration.
+
+1. Command-line flags
+2. Environment variables
+3. Configuration file
+4. Default values
+
+Add a test for each pair of sources to make sure that the higher-priority source takes effect.
 
 ## Further reading
 

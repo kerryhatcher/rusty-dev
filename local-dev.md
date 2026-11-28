@@ -1,43 +1,42 @@
 # Local Development
 
-A local development setup must let contributors clone the repository, install tools, and do the same checks as CI.
-These instructions apply to human contributors and AI agents.
+Contributors and coding agents can install prebuilt tools after they clone the
+repository. The local tools do the same checks as continuous integration (CI).
 
 ## The `justfile`
 
-Use the `justfile` for development tasks.
-Start `just` to list the available recipes.
-Start `just ci` to execute the full check suite:
+The `justfile` gives contributors one place to find development commands.
+Use `just` to see the recipes. Use `just ci` to start the full check suite.
 
 ```makefile
-# List available recipes by default, or run `just ci` to execute every check.
+# Show the recipes by default. Use just ci to start all checks.
 default:
     @just --list
 
-# Check formatting without modifying files.
+# Do the format check without changes to files.
 fmt:
     cargo fmt --check
 
-# Reformat in place.
+# Format the files.
 fmt-fix:
     cargo fmt
 
-# Lint all targets and features, treating warnings as errors.
+# Lint all targets and features. Treat warnings as errors.
 lint:
     cargo clippy --all-targets --all-features --locked -- -D warnings
 
-# Verify rustdoc builds cleanly with no broken intra-doc links.
+# Build the API documentation. Include the check for broken links.
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 
-# Run the test suite (nextest + doctests; omit `cargo test --doc` if the crate has no `src/lib.rs`).
+# Start the tests. If the crate has no src/lib.rs, omit cargo test --doc.
 test:
     cargo nextest run --locked
     cargo test --doc --locked
 
-# Check this branch for public API breaks against main, as CI does (libraries).
-# Baseline is the merge base, so commits added to main since branching are not
-# reported as removals. Use `just semver major` for a PR titled `feat!:` etc.
+# Compare the public API with the merge base of main. CI uses the same baseline.
+# This comparison excludes changes that main got after the two branches diverged.
+# If the pull request title has the ! marker, use just semver major.
 semver release_type="minor":
     git fetch origin main
     cargo semver-checks --baseline-rev "$(git merge-base HEAD origin/main)" --release-type {{release_type}}
@@ -46,7 +45,7 @@ semver release_type="minor":
 audit:
     cargo audit
 
-# Verify the crate still builds on its declared MSRV.
+# Do the MSRV check.
 msrv:
     cargo msrv verify
 
@@ -62,79 +61,79 @@ trivy:
 zizmor:
     zizmor .github/workflows
 
-# Verify the dependency tree against our locked supply-chain trust policy.
+# Check the dependency tree with the audit records in the lockfile.
 vet:
     cargo vet --locked
 
-# Report unsafe-code usage (informational; leading `-` ignores nonzero exit).
+# Report the amount of unsafe code. The hyphen makes just ignore failure exit codes.
 geiger:
     -cargo geiger
 
-# Run every check. Fails fast on the first failing recipe.
+# Start all checks. The command stops if a recipe fails.
 ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 ```
 
-### Why `just`?
+### What `just` does
 
 - `just` shows each recipe with its comment.
 - `just` operates on Linux, macOS, and Windows.
-- Each recipe uses `--locked` where applicable. Thus, local checks and CI use the same dependency versions.
-- If a gate fails, `just ci` stops immediately.
+- The recipes use `--locked` where applicable. Thus, local checks use the same
+  dependency versions as CI.
+- `just ci` stops when a check fails.
 
-Add a `rust-toolchain.toml` file. See [Project Scaffolding](scaffolding.md#toolchain-pinning-rust-toolchaintoml).
-At the first Cargo command, `rustup` installs the specified compiler, `rustfmt`, and `clippy`.
+Add [`rust-toolchain.toml`](scaffolding.md#toolchain-pinning-rust-toolchaintoml)
+to the repository. When you first use Cargo, `rustup` installs the compiler,
+`rustfmt`, and Clippy versions from that file.
 
 ## `AGENTS.md` and `CLAUDE.md`
 
-Teams can use different AI assistants, such as Claude Code, Codex, Cursor, and Antigravity.
-Keep project instructions in `AGENTS.md`, the vendor-neutral standard.
-In `CLAUDE.md`, import that file with `@AGENTS.md`.
-Thus, the tools use the same instructions:
+Put the project instructions for coding agents in `AGENTS.md`. To use the same
+instructions in Claude Code, add `@AGENTS.md` to `CLAUDE.md`.
 
 ```markdown
 <!-- AGENTS.md -->
-# Project Agent Guidelines
+# Project Instructions for Coding Agents
 
 ## Checks
 
-Before you report completion, start `just ci`.
-This command executes fmt, lint, doc, test, audit, msrv, deny, trivy, zizmor, vet, and geiger.
-It stops at the first failed check.
-Use `just fmt` to verify the format without file changes.
+Start the checks with `just ci` before you report that a change is complete.
+The command stops when a check fails. Use `just fmt` to check the format.
 Use `just fmt-fix` to change the format.
 
-## Invariants
+## Project requirements
 
-- Do not panic on untrusted input.
-  For malformed, truncated, or empty input, return a structured `Result` error or use a safe fallback.
-  Do not use `unwrap` or `expect` on external data.
-- Use Edition 2024 and MSRV 1.96.
-  `Cargo.toml` specifies `rust-version`. CI enforces the rolling N-4 policy.
-  Before you use APIs from subsequent Rust releases, submit an explicit MSRV increase PR.
-- Keep the dependency tree small.
-  For each new dependency, give a reason in the PR.
-  Supply a `cargo vet` audit or an exemption with a time limit.
+- Do not use `unwrap` or `expect` on external data. If the input is malformed,
+  truncated, or empty, return a structured `Result` error or use a safe fallback.
+- Use Rust Edition 2024. The minimum supported Rust version (MSRV) is 1.96.
+  CI checks the `rust-version` in `Cargo.toml` against the N-4 policy.
+  To use an API from a newer Rust version, first increase the MSRV in its own pull request.
+- If you add a dependency, give the reason in the pull request. Add a
+  `cargo vet` audit or an exemption with an expiration date.
 
 ## Code standards
 
-- `[lints.clippy]` enables `all`, `pedantic`, and selected restriction lints. CI uses `-D warnings`.
-  If suppression is necessary, use `#[expect(clippy::..., reason = "...")]`.
-  Do not use undocumented `#[allow]` attributes.
-- Put unit tests in `mod tests` beside the code.
-  Put integration tests in `tests/`.
-  Include a regression test with each defect correction.
+- `[lints.clippy]` enables the `all` and `pedantic` groups and specific
+  restriction lints. CI uses `-D warnings`.
+- If a lint does not apply to an item, use
+  `#[expect(clippy::..., reason = "...")]` on that item. Do not use
+  `#[allow]` without a `reason` value.
+- Put unit tests in `mod tests` next to the code. Put integration tests in
+  `tests/`. Add a regression test for each bug fix.
 
-## Repo etiquette
+## Pull requests
 
-- Make a branch from `main`. Repository rulesets block direct pushes.
-- Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for commit messages and PR titles.
-  Permitted types are `feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `refactor:`, and `test:`.
-  `release-plz` uses these messages and `cargo-semver-checks` to calculate the next version and changelog.
-- Do not manually edit `version` in `Cargo.toml` or `CHANGELOG.md`.
-  `release-plz` updates both through automated Release PRs.
+- Create a branch from `main`. Repository rulesets block direct pushes to
+  `main`.
+- Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
+  for commit messages and pull request titles. Examples include `feat:`,
+  `fix:`, `docs:`, `chore:`, `ci:`, `refactor:`, and `test:`.
+- `release-plz` uses the commit messages and `cargo-semver-checks` to
+  calculate the next version and generate the changelog.
+- Do not manually edit `version` in `Cargo.toml`. Do not manually edit
+  `CHANGELOG.md`. `release-plz` updates the two files in a release pull request.
 ```
 
-And in `CLAUDE.md`:
+Example `CLAUDE.md`
 
 ```markdown
 @AGENTS.md
@@ -142,38 +141,38 @@ And in `CLAUDE.md`:
 
 ## The `CONTRIBUTING.md` file
 
-In `CONTRIBUTING.md`, give new contributors this information:
+Include this information in `CONTRIBUTING.md`.
 
-1. Links to issues with `good first issue` labels.
-2. Instructions for prebuilt binary installation with `cargo-binstall`.
-3. A table of the `just` recipes and their checks.
-4. Code standards for lint suppression, tests, panics, and dependencies.
-   Specify the `#[expect(..., reason = "...")]` policy.
-5. The pull-request and release procedures.
-   Include [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), branch rulesets, and automated `release-plz` PRs.
-6. A notice that contributions use `MIT OR Apache-2.0`.
+1. Link to issues with the `good first issue` label.
+2. Give the commands to install tools with `cargo-binstall`.
+3. Give the purpose of each `just` recipe in a table.
+4. Record the lint, test, panic, and dependency policies.
+5. Give the pull request and release procedures. Include
+   [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/),
+   branch rulesets, and release pull requests from `release-plz`.
+6. Record that contributors submit changes under `MIT OR Apache-2.0`.
 
-### Fast tool installation with `cargo-binstall`
+### Tool installation with `cargo-binstall`
 
-Compilation of eight or more Rust subcommands with `cargo install` can take 15 minutes on a laptop.
-Use [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall) to get verified prebuilt binaries:
+Use [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall) to install
+prebuilt tools. With `cargo install`, Cargo compiles the tools from source.
 
 ```bash
 cargo install cargo-binstall --locked
 cargo binstall -y just cargo-nextest cargo-semver-checks cargo-audit cargo-msrv cargo-deny cargo-vet zizmor cargo-geiger
 
-# Or build from source (always pass --locked):
+# To compile from source, use the lockfile from each tool's package.
 cargo install --locked just cargo-nextest cargo-semver-checks cargo-audit cargo-msrv cargo-deny cargo-vet zizmor cargo-geiger
 # trivy: https://trivy.dev/latest/getting-started/installation/
 ```
 
 ## The `.gitignore` file
 
-Do not ignore `Cargo.lock`. Commit it for applications and usually for libraries.
-See [Dependency Management](dependencies.md#lockfile-management).
+Commit `Cargo.lock` for applications. For libraries, refer to
+[Lockfile management](dependencies.md#lockfile-management).
 
 ```gitignore
-# Generated by Cargo
+# Files from Cargo
 debug
 target
 
@@ -183,14 +182,14 @@ target
 # MSVC Windows debug symbols
 *.pdb
 
-# Compiler ICE dumps
+# Compiler error dumps
 rustc-ice-*.txt
 
-# Mutation testing & coverage outputs
+# Mutation test and coverage files
 **/mutants.out*/
 lcov.info
 
-# Local agent / editor settings (not committed)
+# Local settings for coding agents and editors
 .claude/settings.local.json
 ```
 

@@ -1,22 +1,23 @@
 # CI/CD Pipeline
 
-A production Rust CI pipeline applies quality, compatibility, and security gates to each change.
-It executes on the target operating systems.
-By default, runner permissions are read-only.
-Each third-party GitHub Action has an immutable commit SHA pin.
+The continuous integration (CI) pipeline checks quality, compatibility, and
+security for each change. It starts jobs on each target operating system.
+Jobs have read-only permissions by default. The workflow uses full commit
+SHAs for GitHub Actions.
 
-## Design principles
+## Workflow configuration
 
-1. Use separate parallel jobs for tests, lints, documentation, SemVer, MSRV, security, and supply-chain reviews.
-   A format error must not hide a Windows regression or security advisory.
-2. Execute tests on Linux, macOS, and Windows.
-   This finds differences in paths, newlines, file locks, and environments.
-3. Use `concurrency` to cancel previous PR jobs after new pushes.
-   Do not cancel `main` branch jobs.
-4. Use `Swatinem/rust-cache` for `~/.cargo` and applicable `target/` artifacts.
-   This can decrease CI elapsed time by 50–80%.
-5. Scan `.github/workflows/` with `zizmor`.
-   This identifies template injection, excessive token permissions, and unpinned actions.
+1. Put the test, lint, SemVer, MSRV, security, and supply-chain checks in different jobs.
+   The jobs can operate in parallel. A format error does not stop the Windows
+   test job or the security job.
+2. Use Linux, macOS, and Windows in the test matrix. The matrix can find
+   differences in paths, newlines, file locks, and environment variables.
+3. Use `concurrency` to cancel a previous pull request job after a new push.
+   Do not cancel jobs for `main`.
+4. Use `Swatinem/rust-cache` to cache `~/.cargo` and applicable files in `target/`.
+   This can decrease elapsed CI time by 50 to 80 percent.
+5. Scan `.github/workflows/` with `zizmor`. The scan can identify template injection and actions without full commit SHAs.
+   It can also identify tokens that have more permissions than necessary.
 
 ## The CI workflow
 
@@ -27,11 +28,11 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Required checks must also report on merge queue runs, or a queue waits on
-  # them forever. Merge-group refs are unique, so they are never cancelled.
+  # Mandatory checks must report a result to the merge queue.
+  # Each merge group uses a different ref. Thus, a new group cannot cancel its checks.
   merge_group:
   schedule:
-    # Weekly scan catches newly published advisories on quiet repositories.
+    # The weekly scan finds new advisories when there are no recent changes.
     - cron: "0 6 * * 1"
 
 concurrency:
@@ -41,8 +42,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
-# Default every job to read-only. Grant narrowly scoped write/OIDC permissions
-# only inside dedicated release/attestation jobs on protected refs.
+# Give jobs read-only access by default.
+# Give write or OIDC permissions only to release and attestation jobs on protected refs.
 permissions:
   contents: read
 
@@ -66,7 +67,7 @@ jobs:
         with:
           tool: cargo-nextest
       - run: cargo nextest run --all-features --locked
-      # Omit `cargo test --doc` if the package has no library target (`src/lib.rs`).
+      # If the package has no library target (src/lib.rs), omit the doctest command.
       - run: cargo test --doc --all-features --locked
 
   lint:
@@ -92,7 +93,7 @@ jobs:
     name: msrv (1.96)
     runs-on: ubuntu-latest
     env:
-      # Override any committed `rust-toolchain.toml` so cargo uses 1.96.
+      # Use Rust 1.96 instead of the version in rust-toolchain.toml.
       RUSTUP_TOOLCHAIN: "1.96"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -151,21 +152,21 @@ jobs:
 
 ### The `semver` workflow (`.github/workflows/semver.yml`)
 
-The `semver` check has a separate workflow because it uses the PR title.
-The check must repeat after a title change.
-An `edited` trigger in the main CI workflow would repeat the full matrix after each title or description change.
+The `semver` check uses the pull request title. Its workflow starts again
+when the title changes. Keep the `edited` trigger in the semver workflow
+to prevent title and description changes from starting the full test matrix.
 
 ```yaml
 name: SemVer
 
 on:
   pull_request:
-    # `edited`: the PR title decides whether a break is allowed, so renaming
-    # `feat!:` to `feat:` must re-run the check.
+    # Use edited to start the check again when the pull request title changes.
+    # A change from feat!: to feat: can change the result.
     types: [opened, edited, reopened, synchronize]
-  # Required checks must report in merge queues. The job is skipped there (a
-  # skipped job reports success) because the PR run already checked the title.
-  # Only safe with the queue's "Only merge non-failing pull requests" setting.
+  # Mandatory checks must report a result to the merge queue.
+  # The job skips the check and reports success because CI checks each pull request.
+  # In queue settings, enable "Only merge non-failing pull requests".
   merge_group:
 
 concurrency:
@@ -195,12 +196,12 @@ jobs:
       - name: Check API changes against the base branch
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          # Through env, never inline `${{ }}`, so a title cannot inject shell.
+          # Read the title from the environment. Do not insert it into shell code.
           TITLE: ${{ github.event.pull_request.title }}
         run: |
-          # A title marked breaking (`feat!:`, `refactor(api)!:`) declares an
-          # intentional break: reviewers approve it and release-plz bumps the
-          # major version. Any other title must not break the public API.
+          # The ! marker tells reviewers about an intentional incompatible change.
+          # release-plz selects the version for that change.
+          # Without the marker, the public API must stay compatible.
           release_type=minor
           if [[ "$TITLE" =~ ^[a-z]+(\([^\)]*\))?!: ]]; then
             release_type=major
@@ -212,96 +213,112 @@ jobs:
 
 ### `test` — cross-platform nextest + doctests
 
-- The job executes on Linux, macOS, and Windows.
-  With `fail-fast: false`, a failure does not hide results from the other operating systems.
-- The job uses `cargo nextest run --all-features --locked` for isolated parallel binary tests.
-  It uses `cargo test --doc --all-features --locked` for documentation examples.
+The job uses Linux, macOS, and Windows. With `fail-fast: false`, a failure on
+one platform does not stop the tests on the other platforms. The job uses
+`cargo nextest run --all-features --locked` with one process for each test. It
+uses `cargo test --doc --all-features --locked` for documentation examples.
 
 ### `lint` — formatting, clippy, and rustdoc
 
-- Runs `cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`,
-  and `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked`.
+The job uses these commands.
+
+- `cargo fmt --check`
+- `cargo clippy --all-targets --all-features --locked -- -D warnings`
+- `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked`
 
 ### `semver` — public API compatibility (libraries)
 
-- The check has its own [workflow](#the-semver-workflow-githubworkflowssemveryml), which repeats after a PR title change.
-- `cargo-semver-checks` compares each PR with its base commit through `--baseline-rev`.
-  This isolates the PR's API changes.
-  A crates.io comparison would fail subsequent PRs after an intentional API break until the next publication.
-- For an intentional API break, put `!` in the PR title.
-  See [Commit conventions](releases.md#commit-conventions).
-  The job then uses `--release-type major`, and reviewers can see the declared API break.
-  `release-plz` increases the major version, or the minor version for `0.x`, in the next Release PR.
-  No manual version change is necessary.
-- Without `!`, the check uses `--release-type minor` and rejects detected API breaks.
-  The tool does not detect all breaks, such as some return-type changes.
-  Reviewers must also check for an absent `!`.
-- The job executes only for pull requests. In a merge queue, it skips execution and reports success.
-  If you use GitHub Merge Queue, enable **Only merge non-failing pull requests**.
-  Otherwise, a group can merge a PR with a failed `semver` check.
-- At release time, `release-plz` compares the crate with the published version through `semver_check = true`.
-- Binary-only repositories without a published library target can remove this job.
+The [`semver` workflow](#the-semver-workflow-githubworkflowssemveryml) starts
+again when the pull request title changes. The
+`cargo-semver-checks` command compares the pull request with its base commit
+(`--baseline-rev`). A comparison with crates.io could reject all
+pull requests after an intentional incompatible change until the next release.
+
+For an intentional incompatible change, add `!` to the pull request title.
+Refer to [Commit conventions](releases.md#commit-conventions).
+The job uses `--release-type major` when the title contains `!`. The title
+shows the change to reviewers. `release-plz` increases the major version in
+the next release pull request, or the minor version for `0.x`.
+
+If the title has no `!`, the job uses `--release-type minor`. The job fails
+when it finds an incompatible change. `cargo-semver-checks` can miss some
+changes, such as some return-type changes. Reviewers must also check that the
+title has the marker when necessary.
+
+The job checks pull requests. A merge-queue job skips the check and reports
+success. If you use GitHub Merge Queue, enable **Only merge non-failing pull requests**.
+Otherwise, a pull request with a failed check can merge as part of a group.
+At release time, `release-plz` checks the published crate (`semver_check = true`).
+
+If the repository publishes only binaries, you can omit this job.
 
 ### `msrv` — MSRV enforcement
 
-- The job uses the exact `rust-version` from `Cargo.toml` (`"1.96"`).
-  It executes the full test suite with `--locked`.
+The workflow sets the MSRV directly. The job starts the full test suite with
+`--locked` on that toolchain.
+
+If you change `rust-version` in `Cargo.toml`, update the workflow in the same commit.
+Refer to [Increase the MSRV](msrv.md#increase-the-msrv).
 
 ### `security` — advisories, licenses, secrets, workflow linting, and `unsafe`
 
-- Runs `cargo audit` and `cargo deny check`.
-- Runs SHA-pinned Trivy filesystem scanning (`vuln,secret`).
-- Runs `zizmor` static security analysis against `.github/workflows/`.
-- Runs `just geiger` (informational `unsafe` trend report).
+The job uses these checks.
+
+- `cargo audit` and `cargo deny check`.
+- Trivy filesystem scans for vulnerabilities and secrets (`vuln,secret`). The
+  workflow uses the full commit SHA for the scanner action.
+- `zizmor` checks `.github/workflows/`.
+- `just geiger` gives an informational report on `unsafe` code.
 
 ### `vet` — locked supply-chain trust verification
 
-- The job uses `cargo vet --locked` to verify the committed `supply-chain/imports.lock`.
-  It does not fetch unreviewed remote audit state during the check.
+The job uses `cargo vet --locked`. The command uses the reviewed
+`supply-chain/imports.lock` and does not download new audit records.
 
 ## Pinning action versions and auditing workflows
 
-Pin each first-party and third-party GitHub Action to a complete 40-character commit SHA.
-Add a version comment after the SHA:
+For each GitHub Action, use the full 40-character commit SHA. Add a comment
+with the version.
 
 ```yaml
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
 ```
 
-An attacker with access to an action repository can change mutable tags such as `@v1` and `@v0.36.0`.
-In March 2026, an attacker changed more than 75 `aquasecurity/trivy-action` and `setup-trivy` tags to credential-theft code.
-The identifiers are `CVE-2026-33634` and `GHSA-69fq-xp46-6x23`.
-Workflows with mutable tags executed the code. SHA-pinned workflows were not affected.
+A person with access to an upstream action repository can move a tag such as
+`@v1` or `@v0.36.0`. In March 2026, attackers moved more than 75 tags of the
+Trivy actions to code that could steal credentials (`CVE-2026-33634`).
+Workflows that used the affected tags started the malicious code. Workflows
+with unaffected commit SHAs continued to use their original code.
 
-
-
-Resolve each tag to its commit SHA yourself. Do not copy SHAs without verification:
+To find the correct commit SHA, resolve the version tag in the action repository.
 
 ```bash
 gh api repos/actions/checkout/commits/v7.0.1 --jq .sha
 ```
 
-Apply these additional workflow controls:
+Use these workflow security controls.
 
-- Enable GitHub's **Actions SHA-pinning policy** for the repository or organization.
-- Restrict permitted third-party actions and reusable workflows.
-- Set `persist-credentials: false` on `actions/checkout`, unless a subsequent step in the job must push commits.
-  The `zizmor` `artipacked` rule identifies an absent setting.
-- Verify Node 24 support in pinned actions.
-  GitHub removed Node 20 from hosted runners in September 2026, so previous `node20` actions fail.
-- Block untrusted fork access to secrets and write tokens.
-  `actions/checkout@v7` also blocks unsafe fork checkouts on `pull_request_target` triggers.
+- Enable the GitHub Actions policy that makes full commit SHAs mandatory.
+- Limit which third-party actions and reusable workflows can operate.
+- If the job does not push commits, set `persist-credentials: false` in `actions/checkout`.
+  `zizmor` can report an absent setting under `artipacked`.
+- Make sure that the actions support Node 24. GitHub removed Node 20 from its
+  hosted runners in September 2026.
+- Block access to secrets and write tokens from untrusted forks.
+  `actions/checkout@v7` also blocks unsafe fork checkouts with the
+  `pull_request_target` trigger.
 
-## Evidence retention and scheduled checks
+## Records and scheduled checks
 
-PR checks execute when code changes. The weekly `schedule` trigger also detects new RustSec advisories in inactive repositories.
-A new advisory can fail all open PRs at the same time.
-Alternatively, use a separate daily advisory workflow rather than a required PR check.
-In either case, record alert triage.
+Pull request checks occur when code changes. A weekly `schedule` check can
+find new RustSec advisories in a repository without recent changes. A new
+advisory can also cause all open pull requests to fail. If necessary, put
+the advisory scan in its own daily workflow. Record the response to each alert.
 
-Keep release logs, checksums, SBOMs, provenance attestations, and test reports for the support or contractual retention period.
-Do not upload sensitive logs or raw memory dumps as public artifacts.
+Keep release job logs, checksums, SBOMs, provenance attestations, and test
+reports for the support or contractual period. Do not publish logs with
+sensitive data or raw memory dumps as public artifacts.
 
 ## Further reading
 
