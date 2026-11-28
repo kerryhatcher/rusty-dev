@@ -1,18 +1,12 @@
 # Rust
 
-Production Rust project setup — tooling, CI/CD, security, testing, release,
-and governance patterns that make the project credible to maintainers and
-defensible to enterprise and government adopters. The goal is evidence, not
-checkboxes: a user should be able to see how changes are controlled, how
-releases are produced, what is in them, and how the project responds when
-something goes wrong.
+This guide describes the setup of a production Rust project. It includes tools, CI/CD, security, tests, releases, and project governance.
+Maintainers and users can use the guide to examine the project controls.
+The controls show how maintainers approve changes, make releases, and correct problems.
 
-This is a practical pattern, not a claim of compliance. Map it to your
-organization's legal, contractual, and regulatory obligations. In particular,
-US federal consumers commonly assess suppliers against the [NIST Secure
-Software Development Framework (SSDF)](https://doi.org/10.6028/NIST.SP.800-218),
-and commercial products placed on the EU market face mandatory obligations
-under the [EU Cyber Resilience Act (CRA)](https://eur-lex.europa.eu/eli/reg/2024/2847/oj).
+This guide does not certify compliance. Compare the controls with the legal, contractual, and regulatory requirements of your organization.
+US federal users assess suppliers against the [NIST Secure Software Development Framework (SSDF)](https://doi.org/10.6028/NIST.SP.800-218).
+Commercial products on the EU market have requirements under the [EU Cyber Resilience Act (CRA)](https://eur-lex.europa.eu/eli/reg/2024/2847/oj).
 
 ## Contents
 
@@ -47,14 +41,20 @@ under the [EU Cyber Resilience Act (CRA)](https://eur-lex.europa.eu/eli/reg/2024
 
 ## The non-negotiable release baseline
 
-Before asking a risk-conscious organization to run a release, make sure it
-has a supported-version policy, private vulnerability reporting, protected
-default branch, reviewed and SHA-pinned CI inputs, a committed lockfile,
-dependency/license/advisory policy with cooldown gates, crates.io OIDC Trusted
-Publishing (where published), a published SBOM meeting CISA 2026 minimum
-elements, release provenance attestations, checksums, and a documented way to
-verify them. The enterprise guide explains the evidence each control should
-produce.
+Before an organization uses a release, make sure that the project has these controls:
+
+- A policy for supported versions.
+- A private channel for vulnerability reports.
+- A protected default branch.
+- Reviewed CI inputs with commit SHA pins.
+- A committed lockfile.
+- Policies for dependencies, licenses, and security advisories, with cooldown gates.
+- crates.io OIDC Trusted Publishing, if the project publishes crates.
+- A published SBOM with the CISA 2026 minimum elements.
+- Release provenance attestations and checksums.
+- Instructions to verify the release artifacts.
+
+The enterprise guide describes the evidence for each control.
 
 ## Source documents
 

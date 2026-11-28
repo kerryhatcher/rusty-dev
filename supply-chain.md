@@ -1,21 +1,18 @@
 # Supply Chain Security
 
-Rust's crate ecosystem is both a productivity multiplier and a primary supply-chain
-attack surface. Every direct or transitive crate can introduce vulnerabilities,
-unmaintained dependencies, copyleft license obligations, or malicious build
-scripts. Three complementary tools—`cargo-deny`, `cargo-vet`, and
-`cargo-audit`—combined with release-age cooldowns make every dependency and
-exception explicit, reviewable, and reversible.
+Rust crates increase development speed, but they also introduce supply-chain risks.
+Direct and transitive crates can contain vulnerabilities, malicious build scripts, or dependencies without maintenance.
+They can also introduce copyleft license requirements.
+Use `cargo-deny`, `cargo-vet`, `cargo-audit`, and release-age cooldowns to control these risks.
 
-Keep all policy files (`deny.toml`, `supply-chain/`) and `Cargo.lock` in version
-control, and always pass `--locked` in CI and release builds so the graph being
-built is the exact graph that was reviewed.
+Keep `deny.toml`, `supply-chain/`, and `Cargo.lock` in version control.
+In CI and release builds, use `--locked`.
+Thus, the build uses the reviewed dependency graph.
 
 ## `cargo-deny`: advisories, licenses, bans, and sources
 
-[`cargo-deny`](https://embarkstudios.github.io/cargo-deny/) enforces structural,
-legal, and source policies across your dependency graph via `deny.toml`
-(compatible with `cargo-deny` 0.20+):
+[`cargo-deny`](https://embarkstudios.github.io/cargo-deny/) applies dependency, license, and source policies from `deny.toml`.
+This example uses `cargo-deny` 0.20 or subsequent versions:
 
 ```toml
 # deny.toml
@@ -94,10 +91,8 @@ bitbucket = []
 
 ## `cargo-vet`: cryptographic human audit policy
 
-[`cargo-vet`](https://mozilla.github.io/cargo-vet/) ensures every third-party
-crate in `Cargo.lock` is covered by a human code review—either audited directly
-by your team, imported from trusted peer organizations, or covered by an
-explicit, version-pinned exemption:
+[`cargo-vet`](https://mozilla.github.io/cargo-vet/) verifies the review status of third-party crates in `Cargo.lock`.
+Each crate must have a team audit, an imported audit from a trusted organization, or an explicit version-pinned exemption:
 
 ```toml
 # supply-chain/config.toml
@@ -137,19 +132,19 @@ notes = "Reviewed by @owner on 2026-11-01; revisit by 2027-02-01 (#42)"
 
 ### Workflow and `--locked` discipline
 
-1. **Bootstrap (`cargo vet init`)** — creates `supply-chain/` and populates
-   baseline exemptions for existing dependencies. Treat initial exemptions as an
-   audit backlog, not proof of review.
-2. **Audit new crates & deltas** — run `cargo vet suggest` to prioritize small
-   reviews, inspect changes with `cargo vet diff <crate> <old> <new>`, and
-   record human reviews with `cargo vet certify` (or trust a known publisher via
-   `cargo vet trust`). Reserve `exemptions` strictly for unreviewed risk
-   acceptances with an owner, rationale, and review date in `notes`.
-3. **Prune stale exemptions** — run `cargo vet prune` after updates to remove
-   exemptions now covered by first-party or imported audits.
-4. **Always run `cargo vet --locked` in CI** — without `--locked`, `cargo-vet`
-   can fetch live remote `audits.toml` files at build time instead of verifying
-   strictly against your reviewed `supply-chain/imports.lock`.
+1. Start `cargo vet init`.
+   This command makes `supply-chain/` and initial exemptions for existing dependencies.
+   Initial exemptions identify necessary audit work. They do not prove that a review occurred.
+2. Start `cargo vet suggest` to identify small reviews first.
+3. Examine changes with `cargo vet diff <crate> <old> <new>`.
+4. Record human reviews with `cargo vet certify`.
+   Alternatively, use `cargo vet trust` for a known publisher.
+5. Use exemptions only for accepted risks that have no completed review.
+6. Record the owner, reason, and review date in `notes`.
+7. After updates, start `cargo vet prune` to remove exemptions that team or imported audits now cover.
+8. In CI, always use `cargo vet --locked`.
+   This command uses the reviewed `supply-chain/imports.lock`.
+   Without `--locked`, the tool can fetch remote `audits.toml` files during the build.
 
 ```text
 supply-chain/
@@ -172,24 +167,22 @@ cargo audit
 cargo audit bin target/release/my-crate
 ```
 
-While `cargo-deny check advisories` and `cargo-audit` both consult RustSec for
-`Cargo.lock`, their failure policies and capabilities differ:
+Both tools consult RustSec for `Cargo.lock`, but their policies differ.
 
-- **Exit-code behavior:** With the `deny.toml` above, `cargo deny check advisories`
-  fails on vulnerabilities, `unsound` crates, yanked crates, and workspace-direct
-  `unmaintained` dependencies. Plain `cargo audit` fails on vulnerabilities,
-  treats `unmaintained` and `unsound` advisories as warnings (unless `--deny warnings`
-  is passed), and **does not** flag merely outdated crates.
-- **Yanked versions:** Yanked crate versions are *not* deleted from crates.io
-  (existing lockfiles can still fetch them), but yanking signals a severe defect
-  or regression that new resolutions reject and CI should block.
-- **Binary scanning:** `cargo audit bin` inspects compiled artifacts built with
-  `cargo-auditable` even after source and lockfiles are gone.
+- With this `deny.toml`, `cargo deny check advisories` fails on vulnerabilities, unsound crates, and yanked crates.
+  It also fails on unmaintained direct workspace dependencies.
+- Plain `cargo audit` fails on vulnerabilities.
+  It reports unmaintained and unsound advisories as warnings unless you use `--deny warnings`.
+  It does not report a crate only because a newer version exists.
+- A yanked version stays on crates.io. Existing lockfiles can fetch it, but new resolutions refuse it.
+  Yanked versions can indicate severe defects or regressions. Block them in CI.
+- `cargo audit bin` examines binaries made with `cargo-auditable`, even without source files or lockfiles.
 
 ## Putting it together in CI
 
-Run `cargo-audit` and `cargo-deny` in the `security` job, and run
-`cargo vet --locked` in the `vet` job with SHA-pinned actions:
+Use `cargo-audit` and `cargo-deny` in the `security` job.
+Use `cargo vet --locked` in the `vet` job.
+Pin actions to commit SHAs:
 
 ```yaml
 jobs:
@@ -229,9 +222,9 @@ jobs:
       - run: cargo vet --locked
 ```
 
-Pair these gates with **Dependabot `cooldown`** and Cargo 1.100's
-**`global-min-publish-age`** (see [Dependency Management](dependencies.md)) so
-brand-new compromised releases are held back before they ever reach your lockfile.
+Also use Dependabot `cooldown` and Cargo 1.100 `global-min-publish-age`.
+These controls delay new releases before they enter the lockfile.
+See [Dependency Management](dependencies.md).
 
 ## Further reading
 

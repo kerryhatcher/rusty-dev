@@ -1,8 +1,7 @@
 # Code Quality Gates
 
-Every line of Rust code should pass through automated quality gates before it
-reaches `main`. These gates run identically on a developer's laptop via `just`
-and in CI with `--locked`.
+Apply the automated quality gates to each Rust change before the change reaches `main`.
+Use `just` for local checks. CI uses the same gates with `--locked`.
 
 ## Formatting: `rustfmt`
 
@@ -14,14 +13,13 @@ cargo fmt --check
 cargo fmt
 ```
 
-With `edition = "2024"` in `Cargo.toml`, `rustfmt` automatically applies the
-2024 style edition (improved sorting and expression formatting; set
-`style_edition` in `rustfmt.toml` only if holding formatting steady during an
-edition migration). Pinning the toolchain in `rust-toolchain.toml` (see
-[Project Scaffolding](scaffolding.md#toolchain-pinning-rust-toolchaintoml))
-keeps local and CI `rustfmt` output identical. CI runs `cargo fmt --check` and
-fails if any file is unformatted; developers format on save or run `just fmt-fix`
-before pushing.
+With `edition = "2024"`, `rustfmt` uses the 2024 style edition. This edition changes the sequence and format of some expressions.
+If an edition migration must keep the previous format, set `style_edition` in `rustfmt.toml`.
+
+Pin the toolchain in `rust-toolchain.toml`. See [Project Scaffolding](scaffolding.md#toolchain-pinning-rust-toolchaintoml).
+The pin keeps local output and CI output the same.
+CI starts `cargo fmt --check`. If a file has an incorrect format, the check fails.
+Before you push a change, use format-on-save or start `just fmt-fix`.
 
 ## Linting: `clippy` and `rustc`
 
@@ -30,8 +28,8 @@ before pushing.
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-The `-D warnings` flag promotes every warning to a hard compile error, enforcing
-the `[lints]` policy declared in `Cargo.toml`:
+The `-D warnings` flag changes each warning to a compiler error.
+The compiler applies the `[lints]` policy in `Cargo.toml`:
 
 ```toml
 [lints.rust]
@@ -50,21 +48,16 @@ undocumented_unsafe_blocks = "warn"
 
 ### What each tier enforces
 
-- **`[lints.rust]`** — compiler-level guarantees (`unsafe_code = "forbid"` and
-  `unused_crate_dependencies = "warn"`).
-- **`clippy::all` + `clippy::pedantic` (`priority = -1`)** — stable bug,
-  correctness, performance, and idiomatic-Rust checks. Setting `priority = -1`
-  allows project-wide overrides of specific pedantic lints at priority `0` if
-  needed.
-- **Targeted `restriction` lints** — surgical policies (`allow_attributes`,
-  `allow_attributes_without_reason`, `dbg_macro`, `todo`,
-  `undocumented_unsafe_blocks`) without enabling experimental `nursery` lints
-  that can introduce false-positive CI failures on routine Rust releases.
+- **`[lints.rust]`** sets compiler checks, such as `unsafe_code = "forbid"` and `unused_crate_dependencies = "warn"`.
+- **`clippy::all` and `clippy::pedantic`** check for defects, performance problems, and Rust style errors.
+  Set `priority = -1` to let individual lints at priority `0` override these groups.
+- **Selected `restriction` lints** apply specific policies. These include `allow_attributes`, `allow_attributes_without_reason`, `dbg_macro`, `todo`, and `undocumented_unsafe_blocks`.
+  These policies do not enable the experimental `nursery` lints. New Rust releases can cause incorrect CI failures with those lints.
 
 ### Suppression discipline with `#[expect]`
 
-Never silence a lint with an undocumented `#[allow(...)]`. Use Rust 1.81+'s
-`#[expect(..., reason = "...")]` narrowly on the expression or item:
+Do not suppress a lint with an undocumented `#[allow(...)]` attribute.
+For Rust 1.81 or later, put `#[expect(..., reason = "...")]` on the applicable expression or item:
 
 ```rust
 #[expect(
@@ -75,13 +68,11 @@ Never silence a lint with an undocumented `#[allow(...)]`. Use Rust 1.81+'s
 let pct = used.clamp(0.0, 100.0) as u8;
 ```
 
-This gives you two compiler-enforced guarantees:
+The compiler applies two checks:
 
-1. **Mandatory justification** — omitting `reason = "..."` fails
-   `clippy::allow_attributes_without_reason`.
-2. **Self-cleaning suppressions** — if a refactor later removes the cast or
-   changes types so the lint no longer triggers, `rustc` warns via
-   `unfulfilled_lint_expectations` so stale suppressions never linger.
+1. If you do not supply `reason = "..."`, `clippy::allow_attributes_without_reason` fails.
+2. If a change removes the cause of the lint, `rustc` reports `unfulfilled_lint_expectations`.
+   Thus, the compiler identifies suppression attributes that the code no longer needs.
 
 ## Documentation & SemVer gates
 
@@ -91,16 +82,14 @@ This gives you two compiler-enforced guarantees:
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 ```
 
-Catches broken `[intra-doc links]`, invalid HTML/Markdown in doc comments, and
-missing crate-level documentation warnings before docs.rs tries to build a
-release.
+This command checks intra-doc links, HTML, Markdown, and warnings about absent crate documentation.
+It finds problems before docs.rs builds a release.
 
 ### API compatibility: `cargo-semver-checks`
 
-For published libraries, run [`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks)
-to statically compare your current `rustdoc` JSON against the latest crates.io
-release and catch accidental breaking changes (such as removing a public item,
-tightening trait bounds, or dropping an auto-trait like `Send` or `Sync`):
+For published libraries, use [`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks).
+The tool compares the current `rustdoc` JSON with the latest crates.io release.
+It finds some API compatibility problems, such as removed public items, stricter trait bounds, and removed `Send` or `Sync` auto-traits.
 
 ```bash
 # Against the latest crates.io release (the default baseline)
@@ -114,15 +103,13 @@ git fetch origin main
 cargo semver-checks --baseline-rev "$(git merge-base HEAD origin/main)" --release-type minor
 ```
 
-`cargo-semver-checks` has no `--locked` flag and rejects it. In CI, the
-[`semver` job](ci-cd.md#semver--public-api-compatibility-libraries) checks each
-PR against its base and accepts intentional breaks only when the PR title is
-marked `!`.
+`cargo-semver-checks` rejects the `--locked` flag.
+In CI, the [`semver` job](ci-cd.md#semver--public-api-compatibility-libraries) compares each PR with its base commit.
+The job accepts an intentional API break only if the PR title includes `!`.
 
 ## The `justfile`
 
-A `justfile` gives local developers and CI a single, self-documenting command
-surface:
+A `justfile` gives developers and CI the same commands. Each recipe has a description:
 
 ```makefile
 # List available recipes by default.
@@ -172,9 +159,8 @@ ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 
 ## Installing the tools
 
-Use [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall) locally to
-install verified prebuilt binaries in seconds rather than compiling every tool
-from source:
+For local installation, use [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall).
+This tool installs verified prebuilt binaries. You do not have to compile each tool from source.
 
 ```bash
 # Install cargo-binstall once, then fetch prebuilt CLI binaries rapidly:

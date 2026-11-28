@@ -1,20 +1,22 @@
 # Security Scanning
 
-Beyond Cargo dependency policy, a production Rust repository should prevent
-secrets from entering Git history, scan filesystem artifacts for multi-ecosystem
-vulnerabilities, statically audit CI workflows for injection flaws, and monitor
-`unsafe` code across the dependency tree.
+In addition to Cargo dependency policies, a production repository needs security scans.
+Prevent secrets from entering Git history.
+Scan files for vulnerabilities across package ecosystems.
+Examine CI workflows for injection defects.
+Monitor `unsafe` code in the dependency tree.
 
 ## Secret prevention and Trivy filesystem scanning
 
 ### Pre-receive defense: GitHub Push Protection
 
-CI scanners run *after* a commit has already been pushed—if a secret reaches a
-public branch or pull request, consider it compromised and rotate it immediately.
-Enable **GitHub Secret Scanning and Push Protection** (**Settings → Security and
-quality → Advanced Security**) so GitHub rejects pushes containing recognizable
-tokens, cloud keys, or private keys before they enter Git history. Optionally
-pair this locally with a pre-commit scanner like [`gitleaks`](https://github.com/gitleaks/gitleaks).
+CI scanners execute after a push.
+
+**CAUTION:** If a secret reaches a public branch or PR, replace the secret immediately. An attacker can use the exposed secret.
+
+Enable **GitHub Secret Scanning and Push Protection** under **Settings → Security and quality → Advanced Security**.
+GitHub then rejects pushes with recognized tokens, cloud keys, or private keys before they enter Git history.
+Optionally, add a local pre-commit scanner such as [`gitleaks`](https://github.com/gitleaks/gitleaks).
 
 ### Repository & lockfile scanning: Trivy
 
@@ -29,24 +31,22 @@ trivy fs --scanners vuln,secret --exit-code 1 --skip-dirs target .
 - `--exit-code 1` — fails CI when findings exist.
 - `--skip-dirs target` — skips compiled build artifacts for speed and signal.
 
-> **Pin both the scanner action SHA and the Trivy binary `version:`:** In March
-> 2026, attackers published a malicious Trivy release (`v0.69.4`) and rewrote
-> 75+ tags of `aquasecurity/trivy-action` and `setup-trivy` to
-> credential-stealing code (`CVE-2026-33634` / `GHSA-69fq-xp46-6x23`). Security
-> scanners execute with full access to runner memory and environment: always pin
-> the action to a verified 40-char commit SHA, pin the `version:` input rather
-> than floating on `latest`, and run scanners in read-only jobs holding zero
-> secrets.
+> **CAUTION:** Pin the scanner action to a verified 40-character commit SHA. A compromised scanner can access runner memory and environment variables.
+> Pin the Trivy binary through the `version:` input.
+> Do not use `latest`.
+> Execute scanners in read-only jobs without secrets.
+>
+> In March 2026, attackers published a malicious Trivy release (`v0.69.4`).
+> They also changed more than 75 tags of `aquasecurity/trivy-action` and `setup-trivy` to credential-theft code.
+> The identifiers are `CVE-2026-33634` and `GHSA-69fq-xp46-6x23`.
 
 ## CI workflow static analysis: `zizmor`
 
-A memory-safe Rust binary cannot protect your users if a GitHub Actions workflow
-has a template-injection bug (`${{ github.event.pull_request.title }}` in `run:`),
-an unpinned action, or dangerous `pull_request_target` permissions that let an
-attacker steal release credentials.
+Workflow defects can expose release credentials even if the Rust binary is memory-safe.
+Examples include template injection in `run:`, unpinned actions, and unsafe `pull_request_target` permissions.
+Direct use of `${{ github.event.pull_request.title }}` in `run:` can permit template injection.
 
-Use [`zizmor`](https://docs.zizmor.sh/) (written in Rust) locally and in CI to
-statically audit `.github/workflows/`:
+Use [`zizmor`](https://docs.zizmor.sh/) locally and in CI to examine `.github/workflows/`:
 
 ```bash
 zizmor .github/workflows
@@ -63,10 +63,9 @@ Start with `unsafe_code = "forbid"` in `[lints.rust]`:
 unsafe_code = "forbid"
 ```
 
-If a crate genuinely requires `unsafe` (for FFI or verified low-level
-primitives), Edition 2024 warns on `unsafe_op_in_unsafe_fn` by default, and
-`clippy::undocumented_unsafe_blocks = "deny"` ensures every `unsafe` block
-documents its `// SAFETY:` invariant at compile time.
+If FFI or low-level primitives need `unsafe`, keep the Edition 2024 `unsafe_op_in_unsafe_fn` warning active.
+Set `clippy::undocumented_unsafe_blocks = "deny"`.
+The compiler then requires a `// SAFETY:` invariant comment for each `unsafe` block.
 
 ### 2. Dependency-tree `unsafe` metrics (`cargo-geiger` and alternatives)
 
@@ -83,16 +82,13 @@ geiger:
 
 ### Practical guidance on `unsafe` scanners
 
-- **Treat counts as a triage signal, not a pass/fail gate** — a small, heavily
-  audited `unsafe` block in `std` or `zerocopy` is safer than sprawling,
-  unreviewed safe logic. Watch for unexpected jumps when updating or choosing
-  dependencies.
-- **Tooling alternatives** — `cargo-geiger` has a large dependency tree and
-  slower maintenance cadence on brand-new Rust syntax. If you want a tiny, fast
-  structural scanner, consider [`cargo-issafe`](https://crates.io/crates/cargo-issafe)
-  or [`cargo-trust`](https://github.com/ids1024/cargo-trust); for call-graph
-  effect tracking (unsafe, filesystem, and network reachability), evaluate
-  [`cargo-scan`](https://github.com/PLSysSec/cargo-scan).
+- Use counts to identify review work. Do not use counts alone as a pass/fail gate.
+  A small reviewed `unsafe` block in `std` or `zerocopy` can be safer than large unreviewed safe-code logic.
+  After dependency changes, examine unexpected count increases.
+- `cargo-geiger` has a large dependency tree. Support for new Rust syntax can take time.
+  For a small structural scanner, consider [`cargo-issafe`](https://crates.io/crates/cargo-issafe) or [`cargo-trust`](https://github.com/ids1024/cargo-trust).
+  For call-graph effects, examine [`cargo-scan`](https://github.com/PLSysSec/cargo-scan).
+  It examines reachable unsafe operations, file operations, and network operations.
 
 ## Putting it together in CI
 

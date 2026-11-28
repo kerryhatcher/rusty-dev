@@ -1,15 +1,15 @@
 # Testing Strategy
 
-A Rust project needs tests at multiple levels. The goal is not an arbitrary
-line-coverage percentage, but a **layered safety net that catches regressions,
-edge-case panics, and subtle behavioral drift before they ship**.
+A Rust project needs tests at different levels.
+Use these tests to find regressions, boundary-case panics, and unexpected behavior changes before a release.
+A line-coverage percentage alone is not sufficient.
 
 ## Fast, isolated execution: `cargo-nextest` + doctests
 
-Standard `cargo test` runs all tests inside a single shared process per test
-binary, where global state or environment mutation can cause flaky interference.
-Use [`cargo-nextest`](https://nexte.st/) as the primary runner, paired with
-`cargo test --doc` (since `nextest` does not execute rustdoc doctests):
+Standard `cargo test` executes the tests in one shared process for each test binary.
+Changes to global state or the environment can cause interference between tests.
+Use [`cargo-nextest`](https://nexte.st/) as the primary runner.
+Also use `cargo test --doc`, because `nextest` does not execute rustdoc doctests:
 
 ```bash
 cargo nextest run --locked
@@ -20,17 +20,16 @@ cargo test --doc --locked
 
 ### Why `cargo-nextest`?
 
-- **Process-per-test isolation** — each test runs in its own OS process; panics,
-  aborts, working-directory changes, or leaky threads never poison sibling tests.
-- **Speed & timeouts** — up to 3x faster execution on multi-core runners, built-in
-  slow-test warnings, leak detection, and JUnit XML output for CI evidence.
-- **Doctest pairing** — keeping `cargo test --doc --locked` (for crates with a
-  library target) ensures every code example in `///` API documentation compiles
-  and passes.
+- Each test has its own OS process.
+  Panics, aborts, directory changes, and leaked threads do not affect other test processes.
+- On multi-core runners, execution can be up to three times faster.
+  `cargo-nextest` supplies slow-test warnings, leak detection, timeouts, and JUnit XML output for CI records.
+- For crates with a library target, keep `cargo test --doc --locked`.
+  This command verifies that the `///` documentation examples compile and pass.
 
 ## Unit tests
 
-Unit tests live in a `mod tests` block **beside the code they test**:
+Put unit tests in a `mod tests` block beside the applicable code:
 
 ```rust
 // src/config.rs
@@ -55,20 +54,18 @@ mod tests {
 
 ### Rules for unit tests
 
-1. **Test observable behavior**, not brittle implementation details. (`mod tests`
-   is a child module and can test private helpers directly, so assert on inputs
-   and outputs rather than internal structure.)
-2. **One behavior per test** where practical. A test named
-   `name_defaults_when_missing` should verify exactly that.
-3. **Test edge cases** — empty strings, zero/boundary values, malformed UTF-8,
-   wrong types, and missing fields. Every fallback branch deserves a test.
-4. **Use `#[expect(clippy::float_cmp, reason = "...")]`** when asserting against
-   exact float literals, documenting why exact equality is valid.
+1. Verify observable behavior through inputs and outputs.
+   A `mod tests` child module can also call private helpers. Do not make tests depend on internal structure unnecessarily.
+2. Where possible, verify one behavior in each test.
+   For example, `name_defaults_when_missing` verifies the default for an absent name.
+3. Include empty strings, zero values, boundary values, malformed UTF-8, incorrect types, and absent fields.
+   Add a test for each fallback branch.
+4. For exact float comparisons, use `#[expect(clippy::float_cmp, reason = "...")]`.
+   Explain why exact equality is correct.
 
 ## Integration and CLI tests
 
-Integration tests live in `tests/` and exercise your public library API or
-compiled binary from the outside:
+Put integration tests in `tests/`. These tests use the public library API or compiled binary:
 
 ```rust
 // tests/cli.rs
@@ -100,26 +97,22 @@ fn valid_input_prints_configured_name() {
 
 ### Key patterns
 
-- **Use `env!("CARGO_BIN_EXE_<name>")`** (or [`assert_cmd`](https://docs.rs/assert_cmd)
-  / [`snapbox`](https://docs.rs/snapbox) for ergonomic CLI assertions) to invoke
-  the exact binary Cargo compiled for the test run.
-- **Snapshot complex outputs with [`insta`](https://insta.rs/)** — for large
-  JSON, diagnostic messages, or rendered CLI output, `insta` keeps expectations
-  readable and reviewable via `cargo insta review`.
-- **Isolate the environment on the child `Command`** — use `.env()`,
-  `.env_remove()`, or `.env_clear()` for `HOME`, `XDG_CONFIG_HOME`, `APPDATA`,
-  and app variables. Never call `std::env::set_var` or `remove_var` inside
-  multi-threaded tests—in Edition 2024 both functions are `unsafe` specifically
-  because mutating process-wide environment variables races across threads.
-- **Use `tempfile::tempdir()`** for filesystem tests so temporary directories
-  are cleaned up automatically on drop.
+- Use `env!("CARGO_BIN_EXE_<name>")` to start the binary that Cargo compiled for the test.
+  Alternatively, use [`assert_cmd`](https://docs.rs/assert_cmd) or [`snapbox`](https://docs.rs/snapbox) for CLI assertions.
+- Use [`insta`](https://insta.rs/) for snapshots of large JSON output, diagnostics, or CLI output.
+  Review expected output with `cargo insta review`.
+- Set the environment on the child `Command` with `.env()`, `.env_remove()`, or `.env_clear()`.
+  Control `HOME`, `XDG_CONFIG_HOME`, `APPDATA`, and application variables there.
+  Do not call `std::env::set_var` or `remove_var` in multi-threaded tests.
+  In Edition 2024, these functions are `unsafe` because process-wide environment changes can cause races between threads.
+- Use `tempfile::tempdir()` for file tests. The directory is removed automatically on drop.
 
 ## Property-based testing
 
-For parsers, state machines, and boundary math, use property-based testing with
-[`proptest`](https://docs.rs/proptest) to explore thousands of generated inputs
-(including `NaN` and `±Infinity` via `any::<f64>()`) and automatically shrink
-counterexamples to minimal reproducers:
+For parsers, state machines, and boundary arithmetic, use [`proptest`](https://docs.rs/proptest).
+Property-based testing examines thousands of generated inputs.
+For example, `any::<f64>()` includes `NaN` and `±Infinity`.
+The tool reduces failed inputs to small reproducers:
 
 ```rust
 use proptest::prelude::*;
@@ -135,34 +128,36 @@ proptest! {
 
 ## Mutation testing, coverage, and `unsafe` verification
 
-- **Mutation testing ([`cargo-mutants`](https://mutants.rs/))** — introduces
-  small semantic changes (e.g., replacing `<` with `<=`, deleting a branch, or
-  returning early) and verifies that your test suite actually fails. Run it
-  periodically or on changed diffs (`cargo mutants --in-diff git.diff`) to find
-  weakly tested logic that high line coverage hides.
-- **Code coverage ([`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov))**
-  — uses LLVM source-based instrumentation (`cargo llvm-cov nextest`) to show
-  which error paths and edge cases have never executed. Treat coverage as a
-  diagnostic map, not a vanity target.
-- **Undefined behavior & formal proofs (`Miri` and `Kani`)** — if your crate
-  contains any `unsafe` blocks, run `cargo +nightly miri test` in CI to detect
-  aliasing violations, uninitialized reads, and invalid pointer provenance, and
-  consider [`kani`](https://model-checking.github.io/kani/) bounded model
-  checking for critical invariants.
+- **Mutation testing ([`cargo-mutants`](https://mutants.rs/))** makes small changes to program behavior.
+  Examples include a change from `<` to `<=`, a removed branch, or an early return.
+  The tool verifies that tests fail after these changes.
+  Use it at specified intervals or on changed lines with `cargo mutants --in-diff git.diff`.
+  This finds weak tests that high line coverage can hide.
+- **Code coverage ([`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov))** uses LLVM source-based instrumentation.
+  Use `cargo llvm-cov nextest` to find error paths and boundary cases that tests do not execute.
+  Use coverage to find gaps in tests.
+- **Miri and Kani** examine undefined behavior and invariants.
+  If the crate has `unsafe` blocks, start `cargo +nightly miri test` in CI.
+  Miri detects aliasing violations, uninitialized reads, and incorrect pointer provenance.
+  For critical invariants, also consider [Kani](https://model-checking.github.io/kani/) bounded model checking.
 
 ## Testing philosophy
 
 ### A bug fix ships with the regression test that would have caught it
 
-Write the failing test that reproduces the defect first, fix the code, and
-verify the test passes. The PR diff proves both the root cause and the fix.
+1. Write a test that reproduces the defect.
+2. Verify that the test fails.
+3. Correct the code.
+4. Verify that the test passes.
+
+The PR diff supplies evidence of the defect and its correction.
 
 ### Never panic on untrusted input
 
-A library or CLI tool that panics (`unwrap`, `expect`, out-of-bounds slice
-indexing) on malformed external input is a denial-of-service bug. Test that
-hostile, truncated, empty, and wrong-typed inputs return structured exit codes
-and never emit a Rust panic backtrace:
+A panic on malformed external input can cause denial of service in a library or CLI tool.
+Possible causes include `unwrap`, `expect`, and out-of-bounds slice indexing.
+Verify that hostile, truncated, empty, and incorrectly typed inputs return structured exit codes.
+Make sure that these inputs do not cause a Rust panic backtrace:
 
 ```rust
 #[test]
@@ -177,8 +172,8 @@ fn invalid_json_returns_usage_error_without_panicking() {
 
 ### Test precedence and fallback chains
 
-When configuration comes from multiple sources (CLI flags > env vars > config
-file > built-in defaults), test every override pair explicitly.
+If configuration has different sources, do a test of each override pair.
+Use this sequence of precedence: CLI flags, environment variables, configuration file, then built-in defaults.
 
 ## Further reading
 

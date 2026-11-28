@@ -1,15 +1,12 @@
 # Dependency Management
 
-Dependencies are the largest external risk surface in a Rust project. Managing
-them proactively—with automated grouping, release-age cooldowns, MSRV-aware
-resolution, and minimal feature sets—keeps the dependency tree small,
-auditable, and resilient against supply-chain compromises.
+Dependencies introduce external risks to a Rust project.
+Use automated update groups, release-age cooldowns, MSRV-aware resolution, and small feature sets.
+These controls keep the dependency tree small and easier to audit.
 
 ## Dependabot with grouping and cooldowns
 
-[Dependabot](https://docs.github.com/en/code-security/dependabot) automates
-dependency updates by opening pull requests when newer versions pass your
-configured policy:
+[Dependabot](https://docs.github.com/en/code-security/dependabot) opens PRs for dependency updates that meet the configured policy:
 
 ```yaml
 # .github/dependabot.yml
@@ -50,33 +47,28 @@ updates:
 
 ### Why `groups:` and `cooldown:` both matter
 
-- **True batching requires `groups:`** — `interval: "weekly"` alone still opens
-  *one separate PR per outdated crate* every week. Configuring `groups:`
-  combines routine minor/patch updates into a single weekly PR while keeping
-  major semver bumps isolated for focused review.
-- **Supply-chain cooldown (`cooldown:`)** — "publish-and-pounce" attacks rely
-  on automated bots ingesting malicious releases within hours of publication,
-  before community detection and registry takedown. A 3-to-7 day cooldown lets
-  routine releases age safely while **security advisory updates bypass the
-  cooldown automatically**.
+- Set `groups:` to combine minor and patch updates into one weekly PR.
+  Without `groups:`, `interval: "weekly"` opens a separate PR for each outdated crate.
+  Keep major semver updates in separate PRs for individual review.
+- Set `cooldown:` to delay new releases by three to seven days.
+  Attackers can publish malicious releases that bots install before the community detects them.
+  The delay gives the community time to identify and remove those releases.
+  Security advisory updates bypass the cooldown automatically.
 
 ### What Dependabot covers (and does not)
 
-- **Routine version updates** — updates explicitly declared dependencies in
-  `Cargo.toml` (and `Cargo.lock`) plus SHA-pinned GitHub Actions (updating both
-  the commit SHA and its `# vX.Y.Z` comment).
-- **Security updates** — opens immediate PRs (bypassing cooldown) for vulnerable
-  dependencies, including lockfile-only transitive crates.
-- **Not covered** — `rust-toolchain.toml` is not updated by Dependabot; bump it
-  deliberately or use [Renovate](https://docs.renovatebot.com/) if you want
-  automated toolchain PRs.
+- Routine updates cover dependencies in `Cargo.toml` and `Cargo.lock` and SHA-pinned GitHub Actions.
+  Dependabot updates both the action commit SHA and its version comment.
+- Security updates open immediate PRs for vulnerable dependencies, with no cooldown.
+  These updates also cover transitive crates that appear only in the lockfile.
+- Dependabot does not update `rust-toolchain.toml`.
+  Update it manually, or use [Renovate](https://docs.renovatebot.com/) for automated toolchain PRs.
 
 ## Native Cargo publish-age cooldown (Rust 1.100+)
 
-Dependabot cooldowns do not stop a developer's manual `cargo update` or newly
-resolved transitive dependencies from pulling a brand-new release published
-minutes ago. Enforce a matching minimum publish age natively in Cargo
-(`.cargo/config.toml`, stabilized in Cargo 1.100):
+Dependabot cooldowns do not control manual `cargo update` commands or newly resolved transitive dependencies.
+These operations can select a release published minutes before the command.
+In Cargo 1.100, set the minimum publish age in `.cargo/config.toml`:
 
 ```toml
 # .cargo/config.toml
@@ -84,8 +76,8 @@ minutes ago. Enforce a matching minimum publish age natively in Cargo
 global-min-publish-age = "7 days"
 ```
 
-When an emergency security patch was published within the window, update that
-specific package deliberately after verifying the advisory.
+If an emergency patch falls within the cooldown, verify the advisory first.
+Then, update the affected package explicitly.
 
 ## Version specification strategies
 
@@ -98,41 +90,35 @@ serde_json = { version = "1", features = ["preserve_order"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 ```
 
-Standard Cargo semver ranges (`"1"`, `"0.8"`) accept non-breaking minor and
-patch updates while automatically excluding the next breaking major version.
+Standard Cargo semver ranges, such as `"1"` and `"0.8"`, accept compatible minor and patch updates.
+They exclude the next incompatible major version.
 
-Avoid restrictive minor upper bounds like `">=1.1, <1.2"` in published
-libraries:
+Avoid restrictive minor upper bounds such as `">=1.1, <1.2"` in published libraries.
 
-- **Edition 2024 (`resolver = "3"`) is already MSRV-aware** — Cargo's resolver
-  checks `package.rust-version` across the dependency graph and automatically
-  falls back to MSRV-compatible versions during `cargo update` rather than
-  breaking older toolchains.
-- **Upper bounds fragment downstream trees** — pinning `<1.2` in a library
-  prevents downstream applications from unifying dependency versions or picking
-  up `1.2.x` security fixes. Add an upper-bound pin only for a concrete known
-  defect or missing upstream `rust-version` metadata, and document the reason
-  beside the pin.
-- **Set honest lower bounds in libraries** — if you rely on an API added in
-  `serde 1.0.200`, declare `"1.0.200"`, not `"1"`. Verify direct lower bounds
-  with `cargo +nightly update -Z direct-minimal-versions` followed by a check
-  build.
+- Edition 2024 uses Resolver v3, which examines `package.rust-version` in the dependency graph.
+  During `cargo update`, it gives preference to MSRV-compatible versions.
+- An upper bound such as `<1.2` can prevent downstream version unification and `1.2.x` security fixes.
+  Add such a bound only for a known defect or absent upstream `rust-version` metadata.
+  Write the reason beside the bound.
+- Set accurate lower bounds in libraries.
+  If the code needs an API from `serde 1.0.200`, specify `"1.0.200"`.
+  Verify direct lower bounds with `cargo +nightly update -Z direct-minimal-versions`.
+  Then, do a check build.
 
 ## Dependency hygiene
 
+
 ### Keep the tree small and prune unused crates
 
-Every dependency adds CVE exposure, maintainer trust surface, compile time, and
-`unsafe` blocks. Two guardrails keep the graph lean:
+Each dependency can increase CVE exposure, compile time, maintainer trust requirements, and the number of `unsafe` blocks.
 
-1. **Write trivial helpers inline** — if a utility takes 30–50 lines of safe
-   standard-library Rust, write it directly instead of importing a micro-crate
-   and its transitive dependencies. Inspect transitive weight and duplicate
-   versions with `cargo tree` and `cargo tree -d`.
-2. **Enable `unused_crate_dependencies = "warn"`** in `[lints.rust]` (backed by
-   Cargo 1.100's unused-dependency diagnostics, or `cargo-machete` across complex
-   multi-target workspaces) so refactored-away dependencies cannot linger in
-   `Cargo.toml`.
+1. If a helper needs only 30–50 lines of safe standard-library Rust, write it in the project.
+   Avoid a small external crate and its transitive dependencies where possible.
+2. Examine transitive dependencies with `cargo tree`.
+3. Examine duplicate versions with `cargo tree -d`.
+4. Set `unused_crate_dependencies = "warn"` in `[lints.rust]`.
+   Cargo 1.100 supplies unused-dependency diagnostics.
+   For complex multi-target workspaces, also use `cargo-machete`.
 
 ### Disable default features and prefer pure-Rust backends
 
@@ -141,41 +127,36 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 ```
 
-Disabling default features strips unneeded optional dependencies, and choosing
-pure-Rust/memory-safe backends (`miniz_oxide` instead of `libz-sys`, `rustls`
-instead of `openssl-sys`) eliminates C build toolchains, simplifies
-cross-compilation, and shrinks the `unsafe` FFI surface.
+If you disable default features, Cargo removes unnecessary optional dependencies.
+Pure-Rust backends simplify cross-compilation and remove C toolchains and some unsafe FFI.
+Examples include `miniz_oxide` instead of `libz-sys`, and `rustls` instead of `openssl-sys`.
 
 ### Justify every addition
 
-Every PR adding a new dependency should state in its commit message or PR
-description why existing dependencies or `std` are insufficient, its license,
-its maintenance posture, and its `cargo vet` disposition.
+For each new dependency, write the reason in the commit message or PR description.
+Explain why existing dependencies or `std` are not sufficient.
+Specify the license, maintenance status, and `cargo vet` status.
 
 ## Lockfile management
 
 ### Commit `Cargo.lock` for applications—and usually libraries too
 
-- **Applications, CLIs, and services:** Always commit `Cargo.lock` and pass
-  `--locked` in CI and release builds so every build is deterministic.
-- **Libraries:** Modern Cargo (`cargo new --lib` since Rust 1.75) **no longer
-  adds `Cargo.lock` to `.gitignore` by default**. Committing `Cargo.lock` in a
-  library repository gives contributors deterministic CI, reliable MSRV checks,
-  and working `git bisect`. Downstream consumers of your library on crates.io
-  are unaffected—Cargo always ignores a dependency's `Cargo.lock` and resolves
-  against `Cargo.toml`.
-- **Catching upstream breakage in libraries:** If you commit `Cargo.lock` in a
-  library, add a non-blocking scheduled CI job on `stable` that runs
-  `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=allow cargo update` followed by
-  `cargo test` so you get early warning if a brand-new upstream release (even
-  one above your MSRV floor) breaks compatibility.
+- For applications, CLIs, and services, commit `Cargo.lock`.
+  Use `--locked` in CI and release builds for repeatable dependency selection.
+- Since Rust 1.75, `cargo new --lib` does not put `Cargo.lock` in `.gitignore` by default.
+  A committed library lockfile gives contributors repeatable CI, MSRV checks, and useful `git bisect` results.
+  Downstream crates.io users are not affected.
+  Cargo ignores dependency lockfiles and resolves dependencies from `Cargo.toml`.
+- If a library commits its lockfile, add a scheduled CI job on `stable` that does not block PRs.
+  Start `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=allow cargo update`.
+  Then, start `cargo test`.
+  This identifies compatibility problems from new upstream releases, also for versions above the project MSRV.
 
 ### `cargo update` discipline
 
-- Run `cargo update` deliberately (or review grouped Dependabot PRs).
-- Inspect `Cargo.lock` diffs (`cargo vet diff` or `git diff Cargo.lock`) to see
-  added or upgraded transitive crates.
-- Run `just ci` after every lockfile change.
+- Start `cargo update` explicitly, or review grouped Dependabot PRs.
+- Examine added and updated transitive crates with `cargo vet diff` or `git diff Cargo.lock`.
+- After each lockfile change, start `just ci`.
 
 ## Further reading
 

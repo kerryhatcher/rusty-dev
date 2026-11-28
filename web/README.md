@@ -1,8 +1,10 @@
 # Documentation website
 
-An [Astro](https://astro.build) + [Starlight](https://starlight.astro.build) site
-built from the Markdown files at the repository root. The root `*.md` files are
-the only source of content; nothing in `web/` copies them.
+This website uses [Astro](https://astro.build) and [Starlight](https://starlight.astro.build).
+The website gets its content from the Markdown files in the repository root.
+The `web/` directory does not keep copies of those files.
+
+To start the local website, use these commands:
 
 ```bash
 cd web
@@ -13,22 +15,21 @@ bun run build    # static output in web/dist/
 
 ## How it works
 
-- `src/lib/docs.ts` reads `../*.md`. `README.md` becomes the home page, and its
-  **Contents** list sets guide order, sidebar labels, and page descriptions.
-  Root `.md` files not in that list are still published, sorted after the rest.
-- `src/content.config.ts` has a custom content loader. It takes each page title
-  from the file's `# H1` (so the source files need no frontmatter) and rewrites
-  `other-guide.md#anchor` links to site URLs.
-- `src/pages/[file].ts` serves each source file unmodified, e.g. `/ci-cd.md`.
-- `src/pages/llms.txt.ts` generates [`/llms.txt`](https://llmstxt.org), which
-  indexes those raw Markdown files with a description of each.
-- `src/pages/llms-full.txt.ts` generates `/llms-full.txt`, which contains every
-  guide in one file.
+- `src/lib/docs.ts` reads `../*.md`. `README.md` supplies the home page.
+  Its **Contents** list specifies the guide sequence, sidebar labels, and page descriptions.
+  The website also publishes root `.md` files outside that list, after the listed files.
+- `src/content.config.ts` has a custom content loader.
+  The loader gets each page title from the file's `# H1`. The source files do not need frontmatter.
+  The loader changes `other-guide.md#anchor` links to website URLs.
+- `src/pages/[file].ts` supplies each source file without changes. For example, it supplies `/ci-cd.md`.
+- `src/pages/llms.txt.ts` makes [`/llms.txt`](https://llmstxt.org).
+  This file lists the source Markdown files and their descriptions.
+- `src/pages/llms-full.txt.ts` makes `/llms-full.txt`. This file contains all guides.
 
 ## Deployment
 
-The defaults target GitHub Pages at `https://kerryhatcher.github.io/rusty-dev/`.
-To deploy somewhere else, override them at build time:
+The default deployment uses GitHub Pages at `https://kerryhatcher.github.io/rusty-dev/`.
+For a different deployment, set these variables for the build:
 
 ```bash
 SITE_URL=https://docs.example.com BASE_PATH=/ bun run build

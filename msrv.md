@@ -1,20 +1,19 @@
 # MSRV Management
 
-The **Minimum Supported Rust Version** (MSRV) is the oldest Rust toolchain your
-crate promises to build and pass tests with. Declaring an explicit MSRV policy,
-using Edition 2024's MSRV-aware resolver, and testing that exact version in CI
-prevents silent breakage for users on slightly older toolchains.
+The **Minimum Supported Rust Version** (MSRV) is the earliest toolchain that can compile your crate and pass its tests.
+Document an MSRV policy.
+Use the MSRV-aware resolver in Edition 2024.
+In CI, do the tests with the specified toolchain.
 
 ## Choosing a rolling MSRV policy
 
-Upstream Rust ships a new stable release **every 6 weeks** and **does not
-provide LTS branches or backport security fixes to older stable releases**—once
-a new stable version is released (e.g., `1.100.0`), the previous stable release
-(`1.99.x`) immediately reaches upstream end-of-life.
+Rust publishes a stable release every six weeks. Rust does not supply LTS branches or security fixes for previous stable releases.
+When Rust publishes `1.100.0`, upstream support for `1.99.x` stops.
 
-Because of this, freezing an MSRV indefinitely leaves users on unpatched
-compilers while starving your codebase of standard-library and language
-improvements. Pick an explicit policy and document it in `README.md`:
+A fixed MSRV can leave users with compilers that have no security patches.
+It also prevents use of new language and standard-library functions.
+Select an MSRV policy.
+Write the policy in `README.md`.
 
 | Project type | Recommended MSRV policy | Example (when stable is `1.100`) |
 |--------------|-------------------------|----------------------------------|
@@ -35,39 +34,33 @@ it with `rust-version.workspace = true` in every crate.
 
 ## How Cargo Resolver v3 prevents MSRV drift
 
-In **Edition 2024** (or whenever `resolver = "3"` is set on Rust 1.84+), Cargo's
-dependency resolver is **MSRV-aware by default**
-(`incompatible-rust-versions = "fallback"`):
+In Edition 2024, Cargo uses an MSRV-aware dependency resolver by default.
+Rust 1.84 or later also enables this behavior with `resolver = "3"`.
+The default policy is `incompatible-rust-versions = "fallback"`.
 
-- When you run `cargo add` or `cargo update`, Cargo inspects each candidate
-  dependency's `package.rust-version` metadata.
-- If the newest version of a dependency requires Rust `1.99` and your crate
-  declares `rust-version = "1.96"`, Cargo automatically selects the newest
-  compatible version that still supports `1.96` instead of breaking your MSRV
-  build.
-- Consequently, you rarely need brittle `<x.y` upper-bound version pins in
-  `Cargo.toml` just to protect MSRV. (To inspect the newest versions regardless
-  of MSRV when evaluating an MSRV bump, pass `cargo update --ignore-rust-version`
-  or check crate metadata with the built-in `cargo info <crate>` command.)
+- When you start `cargo add` or `cargo update`, Cargo examines the `package.rust-version` metadata of each candidate dependency.
+- If your crate specifies Rust `1.96`, Cargo tries to select dependencies that support `1.96`.
+  For example, it avoids a dependency version that needs Rust `1.99` if a compatible version is available.
+- Thus, an MSRV policy usually does not need `<x.y` upper bounds in `Cargo.toml`.
+
+To examine newer dependencies before an MSRV increase, use `cargo update --ignore-rust-version`.
+Alternatively, examine crate metadata with `cargo info <crate>`.
 
 ### Resolver limits (why the CI gate is still required)
 
-Resolver v3's `fallback` policy is a **preference, not a hard filter**:
+The `fallback` policy gives preference to compatible versions. It does not exclude all incompatible versions.
 
-1. If *no* release matching your semver requirement supports your `rust-version`,
-   Cargo still selects a newer release rather than failing resolution.
-2. Workspace version/feature unification across crates with different MSRVs can
-   pull a newer shared version.
-3. Dependencies that omit `package.rust-version` cannot be filtered by the
-   resolver—if such a crate silently raises its MSRV, pin its upper bound with
-   a comment noting when the pin can be dropped.
+1. If no version in the specified semver range supports your MSRV, Cargo selects a newer version.
+2. Workspace version and feature unification can select a shared version with a higher MSRV.
+3. If a dependency omits `package.rust-version`, the resolver cannot check its MSRV.
+
+If such a dependency increases its MSRV, set an upper bound.
+Add a comment that gives the condition for removal of the bound.
 
 ## Verifying the MSRV locally
 
-Use [`cargo-msrv`](https://github.com/foresterre/cargo-msrv) (or
-`cargo hack check --rust-version` from [`cargo-hack`](https://github.com/taiki-e/cargo-hack))
-locally to verify that your crate compiles cleanly on the exact toolchain
-declared in `rust-version`:
+Use [`cargo-msrv`](https://github.com/foresterre/cargo-msrv) to verify local compilation with the toolchain in `rust-version`.
+Alternatively, use `cargo hack check --rust-version` from [`cargo-hack`](https://github.com/taiki-e/cargo-hack).
 
 ```bash
 cargo msrv verify
@@ -85,8 +78,8 @@ msrv:
 
 ## Enforcing MSRV in CI
 
-CI runs the full test suite—not just `cargo check`—against the pinned MSRV
-toolchain with `--locked`:
+CI executes the full test suite with the pinned MSRV toolchain and `--locked`.
+A `cargo check` command alone is not sufficient:
 
 ```yaml
 jobs:
@@ -109,23 +102,22 @@ jobs:
 
 ### Why run the full test suite instead of `cargo check`?
 
-- Standard-library behavior, `const` evaluation, or transitive crates without
-  an explicit `rust-version` field can still fail at link or test time on an
-  older compiler.
-- For published libraries, consider also checking direct lower bounds with
-  `cargo +nightly update -Z direct-minimal-versions` so minimum declared semver
-  bounds remain honest.
+- Standard-library behavior, `const` evaluation, and transitive crates can cause failures with an earlier compiler.
+  These failures can occur during the link step or the tests.
+- For published libraries, also examine direct lower bounds with `cargo +nightly update -Z direct-minimal-versions`.
+  Make sure that the specified minimum dependency versions are sufficient.
 
 ## How to bump the MSRV
 
-1. Check whether raising MSRV falls within your documented rolling window (for
-   example, bumping `rust-version` to `N-4` in a minor release, not a patch
-   release).
-2. Update `rust-version` in `Cargo.toml`, the CI `msrv` job name/toolchain, and
-   `AGENTS.md` in a dedicated commit (`chore: bump MSRV to 1.96` or `feat:` per
-   your semver policy) so it stands out in `CHANGELOG.md`.
-3. Run `cargo update` afterward if newer MSRV-gated dependency versions were
-   previously held back by Resolver v3.
+1. Make sure that the proposed MSRV agrees with the documented policy.
+   For example, the policy can permit an increase to `N-4` in a minor release, but not a patch release.
+2. Update `rust-version` in `Cargo.toml`.
+3. Update the name and toolchain of the CI `msrv` job.
+4. Update `AGENTS.md`.
+5. Commit these changes together.
+   Use `chore: bump MSRV to 1.96` or a `feat:` message, as your semver policy requires.
+   The change must be clear in `CHANGELOG.md`.
+6. If Resolver v3 previously excluded newer dependency versions, start `cargo update`.
 
 ## Further reading
 

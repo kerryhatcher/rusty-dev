@@ -1,48 +1,38 @@
 # Secure Development Lifecycle
 
-Secure development is a repeatable loop of design decisions, compiler-enforced
-invariants, adversarial tests, and verifiable records—not a scanner run the day
-before a release. This guide adapts the **NIST SSDF (SP 800-218)** and the
-**ANSSI Secure Rust Guidelines** to modern Edition 2024 Rust projects.
+Secure development includes design decisions, compiler checks, security tests, and records that users can verify.
+A security scan before a release is not sufficient.
+This guide applies the **NIST SSDF (SP 800-218)** and **ANSSI Secure Rust Guidelines** to Edition 2024 Rust projects.
 
 ## Secure-by-design principles for Rust
 
-- **Start from a threat model.** Identify assets, trust boundaries, attacker
-  capabilities, untrusted entry points, privilege transitions, dependencies, and
-  resource-exhaustion vectors before writing code. Update the threat model when
-  architecture, protocols, or deployment boundaries change.
-- **Choose safe defaults.** Require explicit opt-in for network listeners,
-  destructive filesystem writes, telemetry, weak algorithms, and elevated
-  privileges. Fail closed on authentication, authorization, and validation.
-- **Minimize authority and attack surface.** Keep OS privileges, public APIs,
-  enabled Cargo features, dependencies, and data retention minimal. For
-  filesystem isolation, prefer capability-oriented APIs such as
-  [`cap-std`](https://docs.rs/cap-std) (`Dir` handles backed by `openat2` /
-  `O_RESOLVE_BENEATH`) over manual string path sanitization to eliminate path
-  traversal and symlink TOCTOU races structurally.
-- **Treat all external input as hostile.** Bound payload sizes, allocation
-  capacities, recursion depth, decompression ratios, timeouts, and concurrency
-  before parsing. Never call `unwrap`, `expect`, or unchecked slice indexing on
-  untrusted input.
-- **Handle integer arithmetic deliberately.** In Rust, standard `+`, `-`, and
-  `*` operators panic on overflow in `debug` builds but **silently wrap in
-  `--release` builds** by default. Per ANSSI guidance, use `.checked_*()`,
-  `.saturating_*()`, or `TryFrom` conversions on security-sensitive sizes,
-  offsets, and quotas—or set `overflow-checks = true` in `[profile.release]`
-  where panic/abort is preferable to silent wraparound.
-- **Constrain `unsafe` with Edition 2024 rules.** Default to
-  `unsafe_code = "forbid"` in `[lints.rust]`. Where `unsafe` or FFI is
-  unavoidable, encapsulate it behind a narrow safe module, keep Edition 2024's
-  `unsafe_op_in_unsafe_fn`, `unsafe extern`, and `#[unsafe(...)]` checks active,
-  and enforce `clippy::undocumented_unsafe_blocks = "deny"`.
-- **Use vetted cryptography and secret hygiene.** Never roll custom primitives
-  or TLS stacks. Prefer memory-safe stacks such as [`rustls`](https://docs.rs/rustls)
-  (backed by `aws-lc-rs` or `ring`), clear secret key material on drop with
-  [`zeroize`](https://docs.rs/zeroize) / [`secrecy`](https://docs.rs/secrecy),
-  and compare digests/tokens in constant time using [`subtle`](https://docs.rs/subtle).
-- **Govern AI-assisted code identically to human code.** Per **NIST SP 800-218A**,
-  code generated or refactored by AI assistants must pass human peer review,
-  threat-model checks, license/provenance rules, and the full CI security gate.
+- **Make a threat model before you write code.** Identify assets, trust boundaries, attacker capabilities, and untrusted entry points.
+  Identify privilege transitions, dependencies, and possible causes of resource exhaustion.
+  If the architecture, protocols, or deployment boundaries change, update the threat model.
+- **Select safe defaults.** Require explicit permission for network listeners, destructive file writes, telemetry, weak algorithms, and increased privileges.
+  If authentication, authorization, or validation fails, refuse access.
+- **Keep authority and attack surface to a minimum.** Use only necessary OS privileges, public APIs, Cargo features, and dependencies.
+  Keep data only for the necessary period.
+  For file isolation, use capability-oriented APIs such as [`cap-std`](https://docs.rs/cap-std).
+  Its `Dir` handles use `openat2` / `O_RESOLVE_BENEATH`.
+  These controls prevent path traversal and symlink TOCTOU races without manual path-string checks.
+- **Treat external input as untrusted.** Before you parse input, set limits for payload size, allocation capacity, and recursion depth.
+  Also set limits for decompression ratios, timeouts, and concurrency.
+  Do not use `unwrap`, `expect`, or unchecked slice indexing on untrusted input.
+- **Control integer arithmetic.** By default, Rust `+`, `-`, and `*` operators panic on overflow in `debug` builds.
+  In `--release` builds, these operators wrap without a warning.
+  For security-sensitive sizes, offsets, and quotas, use `.checked_*()`, `.saturating_*()`, or `TryFrom`, as ANSSI recommends.
+  Alternatively, set `overflow-checks = true` in `[profile.release]` if panic or abort is preferable to wraparound.
+- **Control `unsafe` with Edition 2024 rules.** Set `unsafe_code = "forbid"` in `[lints.rust]` by default.
+  If `unsafe` or FFI is necessary, put it behind a small safe module.
+  Keep the `unsafe_op_in_unsafe_fn`, `unsafe extern`, and `#[unsafe(...)]` checks active.
+  Set `clippy::undocumented_unsafe_blocks = "deny"`.
+- **Use reviewed cryptography.** Do not make custom cryptographic primitives or TLS stacks.
+  Use memory-safe stacks such as [`rustls`](https://docs.rs/rustls), with `aws-lc-rs` or `ring`.
+  Use [`zeroize`](https://docs.rs/zeroize) / [`secrecy`](https://docs.rs/secrecy) to clear secret keys on drop.
+  Use [`subtle`](https://docs.rs/subtle) for constant-time comparisons of digests and tokens.
+- **Apply the same controls to AI-assisted code.** Under **NIST SP 800-218A**, human reviewers must review AI-generated and AI-refactored code.
+  Apply threat-model checks, license rules, provenance rules, and the full CI security gate.
 
 ## Required engineering loop
 
@@ -58,27 +48,24 @@ before a release. This guide adapts the **NIST SSDF (SP 800-218)** and the
 
 ## Testing security properties
 
-Match the verification technique to the failure mode:
+Select verification methods for the applicable failure modes:
 
-- **Property testing (`proptest`)** — verify invariants across randomized inputs:
-  parsers never panic, serializers round-trip, quotas never overflow, and access
-  checks fail closed.
-- **Coverage-guided fuzzing (`cargo-fuzz` / `libFuzzer`)** — mandatory for binary
-  formats, network protocol frames, archive extractors, and FFI boundaries. Run
-  fuzzing continuously (e.g., OSS-Fuzz or scheduled CI budgets) and retain seed
-  corpora in Git.
-- **Mutation testing (`cargo-mutants`)** — verify that deleting authorization
-  checks, boundary guards, or error branches causes tests to fail.
-- **Undefined behavior & formal verification (`Miri`, Sanitizers, and `Kani`)** —
-  run `cargo +nightly miri test` to catch pointer provenance and aliasing UB in
-  `unsafe` Rust, LLVM sanitizers (`ASAN`/`TSAN`/`UBSAN`) across C/FFI boundaries,
-  and [`kani`](https://model-checking.github.io/kani/) bounded model checking to
-  mathematically prove absence of panics/UB in critical state machines.
+- **Property testing (`proptest`)** verifies invariants with randomized inputs.
+  Make sure that parsers do not panic and serializers preserve data through a round trip.
+  Make sure that quotas do not overflow and access checks refuse access on failure.
+- **Coverage-guided fuzzing (`cargo-fuzz` / `libFuzzer`)** is mandatory for binary formats, protocol frames, archive extractors, and FFI boundaries.
+  Use continuous fuzzing, such as OSS-Fuzz, or scheduled CI with specified resource limits.
+  Keep seed corpora in Git.
+- **Mutation testing (`cargo-mutants`)** verifies that tests detect removed authorization checks, boundary guards, and error branches.
+- **Miri** detects pointer-provenance and aliasing undefined behavior in `unsafe` Rust.
+  Start `cargo +nightly miri test`.
+- **LLVM sanitizers** (`ASAN`/`TSAN`/`UBSAN`) examine C/FFI boundaries.
+- **[Kani](https://model-checking.github.io/kani/)** uses bounded model checking.
+  Use it to prove that critical state machines have no panics or undefined behavior within the examined bounds.
 
 ## Rust-specific policy decisions
 
-Record these explicitly in repository documentation rather than leaving them
-implicit:
+Write the following policies in the repository documentation:
 
 | Topic | Policy to record |
 | --- | --- |
@@ -91,9 +78,12 @@ implicit:
 
 ## SSDF crosswalk
 
-The NIST SSDF organizes outcomes into Prepare the Organization (**PO**), Protect
-the Software (**PS**), Produce Well-Secured Software (**PW**), and Respond to
-Vulnerabilities (**RV**):
+The NIST SSDF has four groups of outcomes:
+
+- Prepare the Organization (**PO**).
+- Protect the Software (**PS**).
+- Produce Well-Secured Software (**PW**).
+- Respond to Vulnerabilities (**RV**).
 
 | SSDF outcome | Rust project implementation |
 | --- | --- |

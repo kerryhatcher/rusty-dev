@@ -1,11 +1,9 @@
 # Release Automation
 
-Releases should be boring, deterministic, and cryptographically verifiable.
-Automate version calculation, changelog generation, lockfile updates, crates.io
-publishing, binary builds, SBOM generation, and provenance attestations—while
-keeping an explicit human review gate on the Release PR. Every tag, crates.io
-package, and binary artifact must come from a protected CI workflow, never from
-a developer's laptop.
+Releases must be repeatable and cryptographically verifiable.
+Automate version calculation, changelogs, lockfile updates, crates.io publication, binary builds, SBOMs, and provenance attestations.
+Require human review of the Release PR.
+Make each tag, crates.io package, and binary artifact through a protected CI workflow.
 
 ## Rust-native release automation with `release-plz`
 
@@ -13,19 +11,15 @@ a developer's laptop.
 tool built specifically around Cargo workspaces, [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/),
 and [`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks).
 
-Unlike generic language-agnostic release bots, `release-plz`:
+`release-plz` supplies these controls:
 
-1. **Combines Conventional Commits with `cargo-semver-checks`** — even if a PR
-   was labeled `fix:` or `feat:`, if `cargo-semver-checks` detects an accidental
-   public API break in a library crate, `release-plz` computes a semver-safe
-   breaking version bump automatically and notes the API break in the PR.
-2. **Updates `Cargo.lock` *inside* the Release PR** — `Cargo.toml`,
-   `Cargo.lock`, and `CHANGELOG.md` are all updated and tested on the Release PR
-   *before* merging, so the tagged release commit is clean and never requires
-   post-tag lockfile mutation.
-3. **Supports crates.io OIDC Trusted Publishing natively** — exchanges GitHub's
-   short-lived OIDC token directly with crates.io without storing a long-lived
-   `CARGO_REGISTRY_TOKEN` secret.
+1. It combines Conventional Commits with `cargo-semver-checks`.
+   If the tool detects a public API break, it calculates an incompatible version increase even for a `fix:` or `feat:` commit.
+   It records the API break in the PR.
+2. It updates `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` in the Release PR.
+   CI does the tests before merge. The tagged commit then needs no lockfile changes.
+3. It exchanges a short-lived GitHub OIDC token with crates.io.
+   It does not need a stored long-lived `CARGO_REGISTRY_TOKEN`.
 
 ### Commit conventions
 
@@ -35,26 +29,21 @@ Unlike generic language-agnostic release bots, `release-plz`:
 | `feat:` | Minor (`1.x.0`) | `feat: add TOML config file support` |
 | `<type>!:` (or an API break caught by `cargo-semver-checks` in a Release PR) | Major (`x.0.0`, or minor on `0.x`) | `feat!: require structured Error return` |
 
-Non-user-facing prefixes (`docs:`, `chore:`, `ci:`, `refactor:`, `test:`) do not
-trigger a release on their own, **provided** `release-plz.toml` sets
-`release_commits` (see [Configuration](#configuration-release-plztoml)). Without
-that filter, `release-plz` updates a package on every commit and opens a Release
-PR with a patch bump. Those commits still appear in the changelog. To ship a
-dependency fix on its own (for example a security patch in a binary's
-`Cargo.lock`), title the PR `fix(deps): …`.
+The `docs:`, `chore:`, `ci:`, `refactor:`, and `test:` prefixes do not cause releases if `release_commits` is configured.
+See [Configuration](#configuration-release-plztoml).
+Without that filter, each commit causes a package update and a Release PR with a patch increase.
+These commits continue to appear in the changelog.
+To release a dependency correction independently, use a PR title such as `fix(deps): …`.
+This also applies to a security patch in a binary's `Cargo.lock`.
 
-Mark every breaking change with `!` in the commit header (`feat!:`,
-`refactor(api)!:`), even though the specification also allows a
-`BREAKING CHANGE:` footer alone. The `release_commits` pattern below is
-anchored to the header, and with squash merges the footer never reaches `main`
-anyway, so a footer-only breaking change can be released as a minor or patch
-bump. A `!` in the header is the only marker this setup preserves. The CI
-[`semver` job](ci-cd.md#semver--public-api-compatibility-libraries) fails a PR
-whose title lacks `!` when `cargo-semver-checks` detects a public API break.
-It does not detect every kind of API break (for example, some parameter and
-return-type changes), and it cannot see behavioral changes or CLI breaks in
-binaries. Reviewers should still check library API changes, behavior, and CLI
-changes for a missing `!`.
+Mark each incompatible change with `!` in the commit header, such as `feat!:` or `refactor(api)!:`.
+The specification permits a `BREAKING CHANGE:` footer alone, but this setup requires the header marker.
+The `release_commits` pattern examines the header. Squash merges do not preserve a footer from the PR description.
+A footer-only change can therefore receive an incorrect minor or patch version.
+
+The CI [`semver` job](ci-cd.md#semver--public-api-compatibility-libraries) rejects detected public API breaks if the PR title has no `!`.
+The tool does not detect all API breaks, behavior changes, or binary CLI breaks.
+Reviewers must also examine parameter changes, return-type changes, behavior, and CLI changes for an absent `!`.
 
 The full grammar (types, optional `(scope)`, `!`, and `BREAKING CHANGE:`
 footers) is defined by the
@@ -62,18 +51,20 @@ footers) is defined by the
 
 ### Enforcing the convention
 
-Version bumps and changelog entries are only as accurate as the commit messages
-`release-plz` reads, so the convention has to be enforced, not just documented.
-The simplest reliable setup has three parts:
+`release-plz` uses commit messages to calculate versions and changelog entries.
+Enforce the commit convention with these three controls:
 
-1. **Squash-merge only, using the PR title as the whole commit message.** Then
-   every commit on `main` is exactly one PR title, and the title is the only
-   message to check. Contributors can write whatever they like on their
-   branches, with one exception: a skip marker such as `[skip ci]` in the
-   branch's latest commit makes GitHub skip `pull_request` workflows too, so
-   the required `pr-title` check never reports. Pushing a commit without the
-   marker re-runs it. (Moving the check to `pull_request_target` would avoid
-   this, but `zizmor` flags that trigger as dangerous.)
+
+
+1. **Use squash merges with the PR title as the complete commit message.**
+   Each commit on `main` then corresponds to one PR title.
+   Branch commits can use other messages.
+   However, a `[skip ci]` marker in the latest branch commit also skips `pull_request` workflows.
+   The required `pr-title` check then does not report.
+   To restart the check, push a commit without the marker.
+   A `pull_request_target` trigger avoids this condition, but `zizmor` identifies that trigger as dangerous.
+
+
 
    ```bash
    gh api -X PATCH repos/OWNER/REPO \
@@ -81,17 +72,15 @@ The simplest reliable setup has three parts:
      -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=BLANK
    ```
 
-   `BLANK` keeps the PR description out of the commit. A description that
-   mentions `[skip ci]` would otherwise copy that marker onto `main` and make
-   GitHub skip every push-triggered workflow for that commit, including the
-   release workflow. It also means breaking changes must be marked with `!` in
-   the title (`feat!: …`), because a `BREAKING CHANGE:` footer in the PR
-   description never reaches the commit.
+   `BLANK` excludes the PR description from the commit message.
+   Otherwise, a `[skip ci]` marker in the description can reach `main` and skip push workflows, including releases.
+   This setting also excludes `BREAKING CHANGE:` footers in the description. Use `!` in the title.
 
-   These settings only choose the *default* message: whoever merges can still
-   edit it in the merge dialog. Treat the merge dialog as part of review. On
-   GitHub Enterprise Cloud, a ruleset **commit message pattern** restriction can
-   also enforce the format on `main` itself.
+   The settings supply only the default merge message. The person who merges can change it in the merge dialog.
+   Review that message before merge.
+   GitHub Enterprise Cloud can also enforce a **commit message pattern** restriction on `main`.
+
+
 
 2. **Check the PR title in CI.** This workflow uses no third-party actions and
    no token permissions:
@@ -140,24 +129,21 @@ The simplest reliable setup has three parts:
              fi
    ```
 
-   Make `pr-title` a required status check in the branch ruleset (see
-   [Project governance](governance.md#branch-and-tag-protection-with-github-rulesets)).
-   If you use GitHub Merge Queue, enable **Only merge non-failing pull
-   requests** in the queue's ruleset settings. Otherwise a PR whose title
-   check failed can merge as part of a group, because the merge-group run
-   does not re-check titles.
+   Make `pr-title` a required status check in the branch ruleset.
+   See [Project governance](governance.md#branch-and-tag-protection-with-github-rulesets).
+   If you use GitHub Merge Queue, enable **Only merge non-failing pull requests**.
+   Otherwise, a group can merge a PR with a failed title check. Merge-group execution does not examine titles again.
 
-3. **Make bot PRs conform too.** `release-plz` titles its Release PRs
-   `chore: release v…` (or `chore(<package>): release v…` when one package in
-   a workspace is released), which already passes. Configure Dependabot's
-   `commit-message` so its PRs do as well (see
-   [Dependency management](dependencies.md#dependabot-with-grouping-and-cooldowns)).
 
-Keep the type list in the pattern in sync with the one in `CONTRIBUTING.md` and
-`AGENTS.md`. If you allow merge commits or rebase merges, every commit on the
-branch lands on `main`, and you need a per-commit check (for example
-[`commitlint`](https://commitlint.js.org/) or
-[`cocogitto`](https://docs.cocogitto.io/)) instead of a title check.
+
+3. **Apply the convention to bot PRs.**
+   `release-plz` uses `chore: release v…` or `chore(<package>): release v…`. These titles pass the check.
+   Set the Dependabot `commit-message` configuration to make its titles pass too.
+   See [Dependency management](dependencies.md#dependabot-with-grouping-and-cooldowns).
+
+Keep the type list in the pattern the same as the lists in `CONTRIBUTING.md` and `AGENTS.md`.
+If merge commits or rebase merges are permitted, all branch commits reach `main`.
+In that case, use a per-commit check such as [`commitlint`](https://commitlint.js.org/) or [`cocogitto`](https://docs.cocogitto.io/).
 
 ### Configuration (`release-plz.toml`)
 
@@ -181,49 +167,40 @@ git_tag_name = "v{{ version }}"
 
 ### Rules to preserve clean automation
 
-- **Never hand-edit `version` in `Cargo.toml` or `CHANGELOG.md`.** Merge the
-  automated Release PR when you are ready to ship.
-- **Merge the Release PR only when it is current.** `release-plz release`
-  publishes whatever is on `main` after the merge, not the tree that was
-  reviewed in the Release PR. If another PR merges after the Release PR was
-  last regenerated, that change ships under a version number and changelog that
-  were computed without it (for example, a breaking change released as a minor
-  bump). The `release-pr` job regenerates the Release PR on every push to
-  `main`, so before merging:
-  - Wait for the `release-pr` run for the latest `main` commit to finish, then
-    re-review the version and changelog it produced.
-  - Never click **Update branch** on the Release PR. That merges `main` into it
-    without recomputing the version or changelog. Let `release-plz` regenerate
-    it instead.
-  - Keep **Require branches to be up to date** enabled (see
-    [Project governance](governance.md#branch-and-tag-protection-with-github-rulesets)),
-    so a Release PR built on an older `main` cannot merge.
-  - With a merge queue, add the Release PR only when no other PR is queued:
-    the queue would otherwise merge it on top of PRs it was not computed
-    from.
-- **Bootstrap `0.1.0` once manually.** Crates.io requires the very first release
-  of a brand-new crate name to be published manually so you can configure
-  Trusted Publishing settings on crates.io; every subsequent release runs
-  hands-free via OIDC.
+- Do not edit `version` in `Cargo.toml` or `CHANGELOG.md` manually.
+  To release the package, merge the automated Release PR.
+- Merge only a current Release PR.
+  `release-plz release` publishes the contents of `main` after merge.
+  If other changes reach `main` after the last Release PR update, its version and changelog can be incorrect.
+  For example, an incompatible change can receive a minor version.
+- Wait for the `release-pr` job for the latest `main` commit to finish.
+- Review the new version and changelog again.
+- Do not click **Update branch** on the Release PR.
+  That operation merges `main` without recalculation of the version or changelog.
+  Let `release-plz` regenerate the PR.
+- Keep **Require branches to be up to date** enabled.
+  See [Project governance](governance.md#branch-and-tag-protection-with-github-rulesets).
+- If you use a merge queue, add the Release PR only when the queue is empty.
+  Otherwise, the queue can put other changes before a Release PR that did not include them in its calculation.
+- Publish the initial `0.1.0` release manually.
+  crates.io requires an initial publication before you can configure Trusted Publishing for a new crate name.
+  Subsequent releases use OIDC.
 
 ## Crates.io OIDC Trusted Publishing setup
 
-Before automating releases, configure **Trusted Publishing** on crates.io so no
-long-lived crates.io API token is stored in GitHub Secrets:
+Before you automate releases, configure **Trusted Publishing** on crates.io.
+This removes the need for a long-lived crates.io API token in GitHub Secrets.
 
-1. Open your crate on [crates.io](https://crates.io) → **Settings** → **Trusted
-   Publishing**.
-2. Add a GitHub configuration specifying your **Repository owner**, **Repository
-   name**, **Workflow filename** (`release.yml`), and **Environment**
-   (`release`).
-3. Create a matching protected `release` environment in GitHub (**Settings →
-   Environments**) restricted to the `main` branch (and optional required
-   reviewers).
+1. Open the crate on [crates.io](https://crates.io).
+2. Open **Settings → Trusted Publishing**.
+3. Add a GitHub configuration with the **Repository owner**, **Repository name**, **Workflow filename** (`release.yml`), and **Environment** (`release`).
+4. In GitHub **Settings → Environments**, make a protected `release` environment.
+5. Restrict the environment to `main`.
+6. Optionally, require reviewers.
 
-*(Note: If you ever maintain a custom workflow that invokes `cargo publish`
-directly instead of `release-plz`, use the official
-`rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6`
-to exchange the OIDC JWT for a temporary `CARGO_REGISTRY_TOKEN`.)*
+If a custom workflow calls `cargo publish` directly, use the official authentication action:
+`rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6`.
+The action exchanges the OIDC JWT for a temporary `CARGO_REGISTRY_TOKEN`.
 
 ## The release workflow (`.github/workflows/release.yml`)
 
@@ -333,24 +310,20 @@ jobs:
 
 ### Why use a dedicated GitHub App token?
 
-Commits, PRs, and tags created with the default `GITHUB_TOKEN` do not trigger
-CI checks on the Release PR or downstream tag workflows. Minting a short-lived
-installation token via `actions/create-github-app-token@v3` from a minimally
-scoped GitHub App ensures the Release PR runs full CI before merge and any
-tag-triggered jobs fire reliably.
+The default `GITHUB_TOKEN` does not start CI for generated Release PRs or downstream workflows for generated tags.
+Use `actions/create-github-app-token@v3` to make a short-lived installation token from a GitHub App with minimum permissions.
+The Release PR then gets full CI before merge, and tag workflows start.
 
-Request only the permissions each job needs with the action's `permission-*`
-inputs. Without them, the token inherits every permission the App installation
-has, and `zizmor` reports it as a high-severity
-[`github-app`](https://docs.zizmor.sh/audits/#github-app) finding. Configure
-the App itself with **Contents** and **Pull requests** read & write, the
-minimum `release-plz` documents; the inputs then narrow each job's token
-further.
+Request only necessary permissions through the action's `permission-*` inputs.
+Without these inputs, the token inherits all App installation permissions.
+`zizmor` reports this as a high-severity [`github-app`](https://docs.zizmor.sh/audits/#github-app) finding.
+Give the App **Contents** and **Pull requests** read and write permissions, as `release-plz` requires.
+Use the inputs to restrict each job's token further.
 
 ## Cross-platform binary builds and `cargo-auditable`
 
-When shipping precompiled CLI or service binaries alongside crates.io releases,
-build on current native GitHub-hosted runners (`macos-14` is retired):
+If you supply precompiled CLI or service binaries, build them on current native GitHub-hosted runners.
+Do not use the retired `macos-14` runner:
 
 ```yaml
   build-binaries:
@@ -386,18 +359,14 @@ build on current native GitHub-hosted runners (`macos-14` is retired):
 
 ### Platform & libc notes
 
-- **Linux glibc compatibility:** Building GNU binaries on `ubuntu-22.04` links
-  against an older `glibc` than `ubuntu-24.04`, allowing the resulting binary to
-  run across older enterprise Linux distributions. For completely static Linux
-  binaries with zero `glibc` coupling, target `x86_64-unknown-linux-musl` and
-  `aarch64-unknown-linux-musl`.
-- **Intel macOS (`x86_64-apple-darwin`):** Demoted to **Tier 2** in Rust 1.90
-  (the Rust project still builds standard-library artifacts for it, but no
-  longer runs automated test suites on Intel macOS). If you still ship it by
-  cross-compiling from `macos-15`, state its Tier-2 support level in `README.md`.
-- **Turnkey installers:** Pair `release-plz` with [`dist`](https://github.com/axodotdev/cargo-dist)
-  (formerly `cargo-dist`) if you want generated shell/PowerShell installers,
-  Homebrew formulas, or MSI packages automatically.
+- GNU binaries from `ubuntu-22.04` link to an earlier `glibc` than binaries from `ubuntu-24.04`.
+  This permits use on earlier enterprise Linux distributions.
+  For static Linux binaries without `glibc`, use `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`.
+- Rust 1.90 changed Intel macOS (`x86_64-apple-darwin`) to **Tier 2**.
+  Rust supplies standard-library artifacts but does not execute automated test suites on Intel macOS.
+  If you cross-compile this target from `macos-15`, state the Tier-2 support level in `README.md`.
+- For generated shell or PowerShell installers, Homebrew formulas, or MSI packages, combine `release-plz` with [`dist`](https://github.com/axodotdev/cargo-dist).
+  The previous name of `dist` was `cargo-dist`.
 
 ### Embedding the dependency graph with `cargo-auditable`
 
@@ -407,16 +376,13 @@ Compile every shipped binary with [`cargo-auditable`](https://github.com/rust-se
 cargo auditable build --release --locked --target "${{ matrix.target }}"
 ```
 
-`cargo-auditable` embeds a compressed dependency manifest into a dedicated
-binary section (`dep-v0`), enabling `cargo audit bin`, Trivy, Grype, and
-OSV-Scanner to audit deployed executables directly without source code or
-`Cargo.lock`.
+`cargo-auditable` puts a compressed dependency manifest in the binary's `dep-v0` section.
+`cargo audit bin`, Trivy, Grype, and OSV-Scanner can then examine deployed executables without source code or `Cargo.lock`.
 
 ## Packaging, checksums, SBOMs, and SLSA provenance
 
-Archive each binary alongside `README.md`, `LICENSE-MIT`, and `LICENSE-APACHE`,
-then publish verification artifacts that satisfy enterprise and government
-consumers:
+Archive each binary with `README.md`, `LICENSE-MIT`, and `LICENSE-APACHE`.
+Then, publish the verification artifacts:
 
 ```bash
 # 1. Deterministic SHA-256 checksum manifest across all release archives
@@ -431,18 +397,23 @@ cargo sbom --output-format spdx_json_2_3 > my-crate.spdx.json
 
 ### Meeting CISA's 2026 Minimum Elements for an SBOM
 
-Under **CISA's July 2026 Minimum Elements for a Software Bill of Materials**,
-consumers expect machine-readable SBOMs to include **component hashes**,
-**component licenses**, **SBOM tool metadata**, **transitive coverage**, and
-**generation context**. Generate SBOMs from the exact `--locked` release tree,
-state the target triple and Cargo feature set in release notes, and attach both
-the SBOM and `SHA256SUMS` to the GitHub Release.
+CISA's July 2026 minimum elements require machine-readable SBOM information about these items:
+
+- Component hashes.
+- Component licenses.
+- SBOM tool metadata.
+- Transitive coverage.
+- Generation context.
+
+Generate SBOMs from the exact `--locked` release tree.
+State the target triple and Cargo features in the release notes.
+Attach the SBOM to the GitHub Release.
+Attach `SHA256SUMS` to the GitHub Release.
 
 ### Cryptographic build provenance attestations and immutable releases
 
-Bind every release archive and SBOM to your repository, commit SHA, and release
-workflow identity using `actions/attest@v4` (note `actions/attest-build-provenance@v4`
-is now a thin wrapper around `actions/attest`):
+Use `actions/attest@v4` to bind each release archive and SBOM to the repository, commit SHA, and workflow identity.
+`actions/attest-build-provenance@v4` is a wrapper around `actions/attest`:
 
 ```yaml
       - name: Attest release artifacts
@@ -451,18 +422,18 @@ is now a thin wrapper around `actions/attest`):
           subject-path: dist/my-crate-*
 ```
 
-Enable **Immutable Releases** in your GitHub repository settings (**Settings →
-General → Releases → Enable release immutability**). Once a release is
-published, neither its Git tag nor its uploaded binary assets can be modified or
-swapped—even if a token is later compromised (immutable releases are why
-`trivy-action` `v0.35.0` survived the March 2026 tag-poisoning attack
-untouched). Because assets cannot be added after publication, keep
-`git_release_draft = true` in `release-plz.toml`, upload all platform archives,
-SBOMs, and `SHA256SUMS` to the draft release, and flip the release out of draft
-as the final job step (`gh release edit "$TAG" --draft=false`).
+Enable **Immutable Releases** under **Settings → General → Releases → Enable release immutability**.
+After publication, the release tag and uploaded assets cannot change, even if an attacker subsequently obtains a token.
+This control preserved `trivy-action` `v0.35.0` during the March 2026 tag attack.
 
-Document the exact verification commands for adopters in `README.md` or release
-notes:
+Set `git_release_draft = true` in `release-plz.toml`.
+Upload all platform archives, SBOMs, and `SHA256SUMS` to the draft release.
+As the final job step, publish the draft with `gh release edit "$TAG" --draft=false`.
+After publication, you cannot add assets.
+
+
+
+Give users the exact verification commands in `README.md` or the release notes:
 
 ```bash
 sha256sum --check SHA256SUMS

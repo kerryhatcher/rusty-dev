@@ -1,47 +1,35 @@
 # Project Governance
 
-Governance documents tell contributors and adopters how decisions are made, who
-holds privileges, how community standards are enforced, and how the project
-survives maintainer turnover.
+Governance documents identify decision procedures, privileges, and community rules.
+They also describe how the project continues when maintainers change.
 
 ## Governance and continuity (`GOVERNANCE.md`)
 
-Add a concise `GOVERNANCE.md` as soon as the project has multiple maintainers or
-downstream production users. Document:
+If the project has multiple maintainers or production users, add `GOVERNANCE.md`.
+Document these subjects:
 
-- **Maintainer roles and lifecycle** — how contributors become reviewers or
-  maintainers, and how inactive maintainers step down to emeritus status.
-- **Decision-making** — consensus, maintainer vote, or project lead tie-break,
-  plus where architectural decisions (`docs/adr/`) are recorded.
-- **`CODEOWNERS` boundaries** — `.github/workflows/`, `deny.toml`,
-  `supply-chain/`, `SECURITY.md`, cryptography, auth, and any `unsafe`/FFI
-  modules require named expert review.
-- **Release & security ownership** — named roles (using team handles and role
-  mailboxes, not personal email addresses) plus a logged, time-bounded
-  break-glass procedure for critical incidents.
-- **Crates.io & GitHub succession resilience** — at least two organization
-  owners with hardware/phishing-resistant MFA; **GitHub Team ownership on
-  crates.io** (`cargo owner --add github:your-org:maintainers`) rather than a
-  single individual account; and **crates.io OIDC Trusted Publishing** so
-  releases never depend on one person's personal API token.
+- **Maintainer roles:** Describe how contributors become reviewers or maintainers, and how inactive maintainers get emeritus status.
+- **Decisions:** Specify consensus, votes, or a project-lead tie-break procedure.
+  Record architectural decisions in `docs/adr/`.
+- **`CODEOWNERS`:** Require named expert reviews for `.github/workflows/`, `deny.toml`, `supply-chain/`, `SECURITY.md`, cryptography, authentication, and `unsafe`/FFI modules.
+- **Release and security owners:** Use team handles and role mailboxes.
+  Document an emergency-access procedure with logs and time limits for critical incidents.
+- **Account continuity:** Assign at least two organization owners with hardware or phishing-resistant MFA.
+  Use GitHub Team ownership on crates.io with `cargo owner --add github:your-org:maintainers`.
+  Use crates.io OIDC Trusted Publishing so releases do not depend on one person's API token.
 
-Publish a clear support statement (in `SUPPORT.md` or `README.md`) covering
-supported release branches, rolling MSRV policy, tier-1 platforms, help
-channels, and deprecation notice periods.
+In `SUPPORT.md` or `README.md`, specify supported branches, the MSRV policy, tier-1 platforms, help channels, and deprecation notice periods.
 
 ## Code of Conduct (`CODE_OF_CONDUCT.md`)
 
-Adopt the [Contributor Covenant](https://www.contributor-covenant.org) so
-community expectations and enforcement procedures are clear to everyone:
+Use the [Contributor Covenant](https://www.contributor-covenant.org) to specify community rules and enforcement procedures.
 
-- **Contributor Covenant v3.0** ([v3.0 specification](https://www.contributor-covenant.org/version/3/0/))
-  is the current major version, offering clearer international language,
-  structured repair/enforcement guidance, and official builder options
-  (v2.1 remains widely used and recognized as well).
-- Always provide a monitored, non-personal reporting contact (e.g.,
-  `conduct@example.com`) and state who receives reports so conflicts of interest
-  are handled fairly.
-- Apply standards equally to maintainers, sponsors, and newcomers.
+- [Contributor Covenant v3.0](https://www.contributor-covenant.org/version/3/0/) is the current major version.
+  It supplies international language, repair and enforcement guidance, and official builder options.
+  Version 2.1 also has wide use.
+- Supply a monitored role contact, such as `conduct@example.com`.
+- State who receives reports and how the project manages conflicts of interest.
+- Apply the rules equally to maintainers, sponsors, and new contributors.
 
 ## Licensing
 
@@ -68,35 +56,33 @@ Section 5):
 
 ## The `CONTRIBUTING.md` file
 
-Structure `CONTRIBUTING.md` so a first-time contributor can go from clone to
-green PR without guesswork:
+Use `CONTRIBUTING.md` to describe the procedure from repository clone to an approved PR:
 
-1. **Welcome, Code of Conduct, and Security link** — point security findings to
-   `SECURITY.md` before someone files a public issue.
-2. **Setup in 60 seconds** — `rustup` + `cargo binstall` command for local tools.
-3. **Check suite reference** — `just` recipes (`just ci`, `just fmt-fix`,
-   `just lint`, `just test`).
-4. **Code standards** — Edition 2024, rolling MSRV, `#[expect(..., reason = "...")]`
-   lint policy, regression tests, dependency minimalism, and panic rules.
-5. **PR and release workflow** —
-   [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
-   and automated `release-plz` Release PRs.
+1. Link to the Code of Conduct and `SECURITY.md`.
+   Direct vulnerability reports to the private security channel.
+2. Give local setup commands for `rustup` and `cargo binstall`.
+3. Describe `just ci`, `just fmt-fix`, `just lint`, and `just test`.
+4. Specify Edition 2024, the MSRV policy, lint suppression rules, regression tests, dependency limits, and panic rules.
+5. Describe [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) and automated `release-plz` Release PRs.
 
 ### Example code standards snippet
 
 ```markdown
 ## Code standards
 
-- **Tests ship with the change.** Unit tests live in `mod tests` beside the
-  code; integration tests live in `tests/`. Every bug fix includes a test that
-  fails without the fix.
-- **Clippy warnings are errors.** `all`, `pedantic`, and targeted policy lints
-  are enforced with `-D warnings`. When a lint must be suppressed, use
-  `#[expect(clippy::..., reason = "...")]`—never undocumented `#[allow]`.
-- **Keep dependencies minimal.** Justify any new crate in the PR description and
-  include its `cargo vet` audit or time-bounded exemption.
-- **Never panic on untrusted input.** External input must return structured
-  errors or degrade gracefully.
+- Include tests with the change.
+  Put unit tests in `mod tests` beside the code.
+  Put integration tests in `tests/`.
+  Include a regression test that fails without the defect correction.
+- Treat Clippy warnings as errors.
+  Apply `all`, `pedantic`, and selected policy lints with `-D warnings`.
+  If suppression is necessary, use `#[expect(clippy::..., reason = "...")]`.
+  Do not use undocumented `#[allow]` attributes.
+- Keep dependencies to a minimum.
+  Explain each new crate in the PR description.
+  Supply its `cargo vet` audit or an exemption with a time limit.
+- Do not panic on untrusted input.
+  Return structured errors or use a safe fallback.
 ```
 
 ### Example pull-request snippet
@@ -104,20 +90,22 @@ green PR without guesswork:
 ```markdown
 ## Pull requests
 
-1. Branch off `main` (direct pushes are blocked by repository rulesets).
-2. Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
-   in the PR title (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `refactor:`,
-   `test:`); it becomes the squash-merge commit message, and CI checks it.
-3. Run `just ci` locally before requesting review.
-4. Do not hand-edit `version` in `Cargo.toml` or `CHANGELOG.md`; `release-plz`
-   manages both via automated Release PRs.
+1. Make a branch from `main`.
+   Repository rulesets block direct pushes.
+2. Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) in the PR title.
+   Permitted types are `feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `refactor:`, and `test:`.
+   The title becomes the squash-merge commit message. CI checks the title.
+3. Before you request review, start `just ci` locally.
+4. Do not manually edit `version` in `Cargo.toml` or `CHANGELOG.md`.
+   `release-plz` updates both through automated Release PRs.
 ```
 
 ## Branch and tag protection with GitHub Rulesets
 
-Use GitHub **Repository or Organization Rulesets** (preferable to legacy branch
-protection rules because rulesets cover both branches and release tags `v*`,
-support audit-friendly JSON export, and stack cleanly across an organization):
+Use GitHub **Repository or Organization Rulesets**.
+Rulesets cover branches and `v*` release tags, permit JSON exports for audits, and combine across an organization.
+
+
 
 1. Target the default branch (`main`), long-lived release branches, and `v*`
    release tags.
@@ -137,7 +125,7 @@ support audit-friendly JSON export, and stack cleanly across an organization):
    - **Require conversation resolution**, **Require linear history**, and
      **Block force pushes**.
    - **Require signed commits** where compatible with your automated GitHub App
-     bot commits (commits created via GitHub's GraphQL/REST API or
+     bot commits (commits created through GitHub's GraphQL/REST API or
      `actions/create-github-app-token` can be web-flow signed automatically).
 
 ## Further reading
