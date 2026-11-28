@@ -154,7 +154,11 @@ cargo nextest run --locked --workspace --exclude my-firmware --target x86_64-unk
 
 2. For host-only integration tests (such as filesystem or storage image tests),
    create a separate Cargo package with its own `.cargo/config.toml` that sets
-   the host target.
+   the host target. Because Cargo ignores a member package's `.cargo/config.toml`
+   when invoked from the workspace root, start those tests from that package's
+   directory (`cargo nextest run --locked`) or select the package explicitly with
+   an explicit host target from the workspace root
+   (`cargo nextest run --locked -p <test-package> --target x86_64-unknown-linux-gnu`).
 3. Use [`embedded-hal-mock`](https://docs.rs/embedded-hal-mock) to simulate I2C,
    SPI, and GPIO transactions without physical boards.
 

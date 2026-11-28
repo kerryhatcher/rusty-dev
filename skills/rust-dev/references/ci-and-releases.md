@@ -12,10 +12,10 @@
 - **Least privilege**: Top-level `permissions: { contents: read }`. Every `actions/checkout` sets `persist-credentials: false`.
 - **Action pinning**: Pin every `uses:` action to a full 40-character commit SHA with a `# vX.Y.Z` comment.
 - **Parallel jobs**:
-  1. `test`: Matrix `[ubuntu-latest, macos-latest, windows-latest]`, `fail-fast: false`, `Swatinem/rust-cache`, `cargo nextest run --all-features --locked`, `cargo test --doc --all-features --locked`.
-  2. `lint & doc`: `cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, `RUSTDOCFLAGS=-D warnings cargo doc --no-deps --all-features --locked`.
+  1. `test`: Matrix `[ubuntu-latest, macos-latest, windows-latest]`, `fail-fast: false`, `Swatinem/rust-cache`, `cargo nextest run --locked`, `cargo nextest run --all-features --locked`, `cargo test --doc --locked`, `cargo test --doc --all-features --locked`.
+  2. `lint & doc`: `cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked`.
   3. `msrv`: `env.RUSTUP_TOOLCHAIN: "<msrv>"` (overrides `rust-toolchain.toml`), `cargo test --all-features --locked`.
-  4. `semver` (libraries): `cargo semver-checks --baseline-rev "$(git merge-base HEAD origin/main)" --release-type minor` (or `major` when PR title has `!`).
+  4. `semver` (libraries): Checkout with `fetch-depth: 0` (or fetch `origin/main` with full history so merge-base is available), then run `cargo semver-checks --baseline-rev "$(git merge-base HEAD origin/main)" --release-type minor` (or `major` when PR title has `!`).
   5. `security`: `cargo audit`, `cargo deny check`, Trivy (`vuln,secret`, `exit-code: "1"`, `skip-dirs: target`, pinned binary `version`), `zizmor`, and informational `cargo geiger`.
   6. `vet`: `cargo vet --locked`.
 

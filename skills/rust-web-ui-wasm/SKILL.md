@@ -52,6 +52,11 @@ panic = "abort"
 strip = true
 ```
 
+Select the custom profile explicitly so builds do not fall back to `release`:
+- **`cargo-leptos`**: Set `lib-profile-release = "wasm-release"` in `[package.metadata.leptos]` (single-package) or `[[workspace.metadata.leptos]]` (multi-package workspace with separate frontend and server crates).
+- **Cargo**: Pass `--profile wasm-release`.
+- **`Trunk`**: Pass `trunk build --cargo-profile wasm-release`, or set `data-cargo-profile="wasm-release"` on the `rust` `<link>` in `index.html`.
+
 Additional size and load-time controls:
 - Post-process release `.wasm` files with Binaryen's `wasm-opt` (`-Oz` for minimum size, `-O3` for throughput); `Trunk` and `wasm-pack` can run it automatically.
 - Keep `console_error_panic_hook` for readable panic diagnostics in development; avoid heavy formatting crates where bundle size matters.
@@ -89,6 +94,6 @@ Combine fast host tests with headless browser and end-to-end tests:
 
 ## Deployment and Caching
 
-- Content-hash `.wasm`, `.js`, and `.css` filenames (`Trunk` and `cargo-leptos` do this automatically).
+- Content-hash `.wasm`, `.js`, and `.css` filenames. `Trunk` enables file hashing by default; `cargo-leptos` defaults `hash-files` to `false`, so set `hash-files = true` in `[package.metadata.leptos]` (or `[[workspace.metadata.leptos]]` for multi-package workspaces), enable `LEPTOS_HASH_FILES=true` / `hash_files` at runtime, and deploy the generated `hash.txt` alongside the server executable (or configure its runtime path) before applying an immutable cache policy.
 - Serve hashed assets with `Cache-Control: public, max-age=31536000, immutable`.
 - Serve `index.html` with `Cache-Control: no-cache` so browsers pick up new asset hashes immediately after a release.

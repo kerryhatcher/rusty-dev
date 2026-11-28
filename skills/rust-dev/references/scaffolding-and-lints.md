@@ -18,7 +18,8 @@ exclude = ["docs/", "assets/", ".github/", "justfile"]
 
 [lints.rust]
 unsafe_code = "forbid"
-unused_crate_dependencies = "warn"
+# Enable unused_crate_dependencies = "warn" only on single-target crates;
+# for split lib+bin packages use cargo-machete to avoid false positives under -D warnings.
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -89,10 +90,12 @@ lint:
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 
-# Run tests (omit cargo test --doc if the crate has no src/lib.rs).
+# Run tests with both default features and --all-features (omit cargo test --doc if no src/lib.rs).
 test:
     cargo nextest run --locked
+    cargo nextest run --all-features --locked
     cargo test --doc --locked
+    cargo test --doc --all-features --locked
 
 # Check public API SemVer compatibility against merge-base with main (libraries).
 # Pass release_type=major if the PR title uses the ! marker.

@@ -19,9 +19,9 @@ feature-depth = 1
 unmaintained = "workspace"
 unsound = "all"
 yanked = "deny"
-ignore-expiry = "90d"
 ignore = [
-    # { id = "RUSTSEC-YYYY-NNNN", reason = "Not reachable; upstream fix tracked in #123", expiry = "60d" }
+    # Track review/expiry dates in the reason or linked issue (cargo-deny 0.20 does not support ignore-expiry).
+    # { id = "RUSTSEC-YYYY-NNNN", reason = "Not reachable; upstream fix tracked in #123 (review by YYYY-MM-DD)" }
 ]
 
 [licenses]

@@ -66,8 +66,10 @@ shell commands to the frontend. Validate every IPC command argument in Rust.
 - Sign auto-update packages with an offline signing key and check signatures
   before installation. In Tauri v2, use `tauri-plugin-updater` with a pinned
   public key.
-- Use pure-Rust TLS (`rustls`) or OS-native TLS stores so enterprise proxy
-  certificates work as expected.
+- Use pure-Rust TLS (`rustls`) configured with a platform certificate verifier
+  (such as `rustls-platform-verifier`) or an explicit enterprise CA bundle, or
+  use OS-native TLS stores. `rustls` with bundled public roots alone does not
+  trust enterprise proxy CAs installed only in the operating system store.
 
 ## Accessibility
 

@@ -23,7 +23,7 @@ Standardize on `tokio` and pure-Rust TLS (`rustls`):
 | Database access | `sqlx` | Async SQL with compile-time query verification and embedded migrations. |
 | Telemetry | `tracing`, `tracing-subscriber` | Structured JSON logs and span-aware async diagnostics. |
 | OpenAPI | `utoipa` | Derive OpenAPI specs directly from Rust request/response types. |
-| Outbound HTTP | `reqwest` | Use `default-features = false, features = ["rustls-tls", "json"]`; share one `Client` in state. |
+| Outbound HTTP | `reqwest` | Use `default-features = false, features = ["rustls", "json"]` (on `reqwest` 0.13+; `rustls-tls` on 0.12, plus `use_rustls_tls()` if another dep can enable `native-tls`); share one `Client` in state. |
 
 ## Layered Architecture and Shared State
 
@@ -37,7 +37,7 @@ Bundle shared resources (DB pool, `reqwest::Client`, config) in an `AppState` st
 
 ## Middleware Limits, Health Checks, and Graceful Shutdown
 
-Protect against slow clients, oversized payloads, and dropped in-flight requests during deploys:
+Limit request duration after headers are read, limit body size, and drain in-flight requests during deploys. `TimeoutLayer` runs only after Hyper parses request headers, so this middleware does not protect against incomplete request headers (slowloris)—enforce header read timeouts at a reverse proxy.
 
 ```rust
 use axum::{routing::get, Router};

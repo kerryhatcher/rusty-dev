@@ -61,6 +61,17 @@ panic = "abort"
 strip = true
 ```
 
+Select the custom profile explicitly in your build tool so Cargo applies these
+settings instead of the default `release` profile:
+
+- **`cargo-leptos`**: Set `lib-profile-release = "wasm-release"` in
+  `[package.metadata.leptos]` (single-package project) or in
+  `[[workspace.metadata.leptos]]` (multi-package workspace with separate
+  frontend and server crates).
+- **Cargo**: Pass `--profile wasm-release`.
+- **`Trunk`**: Pass `trunk build --cargo-profile wasm-release`, or set
+  `data-cargo-profile="wasm-release"` on the `rust` `<link>` in `index.html`.
+
 Apply these additional size controls:
 
 - Post-process release `.wasm` files with `wasm-opt` from Binaryen (`-Oz` for
@@ -118,8 +129,13 @@ wasm-pack test --headless --chrome
 
 ## Deployment and caching
 
-- Include content hashes in `.wasm`, `.js`, and `.css` filenames (`Trunk` and
-  `cargo-leptos` do this by default).
+- Include content hashes in `.wasm`, `.js`, and `.css` filenames. `Trunk`
+  enables file hashing by default. `cargo-leptos` defaults `hash-files` to
+  `false`; set `hash-files = true` in `[package.metadata.leptos]` (or
+  `[[workspace.metadata.leptos]]` for multi-package workspaces), enable
+  `LEPTOS_HASH_FILES=true` / `hash_files` at runtime, and deploy the generated
+  `hash.txt` alongside the server executable (or configure its runtime path)
+  before you apply an immutable cache policy.
 - Set `Cache-Control: public, max-age=31536000, immutable` on hashed asset files.
 - Set `Cache-Control: no-cache` on `index.html` so browsers get new asset hashes
   after a release.

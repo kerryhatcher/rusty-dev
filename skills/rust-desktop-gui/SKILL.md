@@ -59,7 +59,7 @@ Define granular capability files in `src-tauri/capabilities/`, granting each win
 
 - Store tokens and credentials in the **OS keychain**, never in plain-text config files.
 - Sign auto-update packages with an **offline signing key** and verify signatures before installing (in Tauri v2, use `tauri-plugin-updater` with a pinned public key).
-- Use pure-Rust TLS (`rustls`) or OS-native certificate stores so enterprise proxy CAs work reliably.
+- Use pure-Rust TLS (`rustls`) with a platform certificate verifier (e.g., `rustls-platform-verifier`) or an explicit enterprise CA bundle, or use OS-native TLS stores. `rustls` with bundled public roots alone does not trust enterprise proxy CAs installed only in the OS store.
 
 ## Accessibility
 

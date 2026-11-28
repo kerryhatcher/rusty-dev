@@ -93,7 +93,7 @@ Separate hardware-independent logic from board init so most tests run on standar
    ```bash
    cargo nextest run --locked --workspace --exclude my-firmware --target x86_64-unknown-linux-gnu
    ```
-   For host-only integration tests (e.g., storage images), give that test package its own `.cargo/config.toml` setting the host target.
+   For host-only integration tests (e.g., storage images), give that test package its own `.cargo/config.toml` setting the host target. Because Cargo ignores a member package's `.cargo/config.toml` when invoked from the workspace root, run those tests from that package's directory or pass `-p <test-package> --target <host-triple>` from the root.
 2. **Mock peripherals**: Use `embedded-hal-mock` to test I2C, SPI, and GPIO transactions without hardware.
 3. **Wokwi CI simulation**: Commit `diagram.json` and `wokwi.toml`; run `wokwi-cli` with YAML scenarios (`wait-serial`, `set-control`) in CI. Gate unemulated peripherals behind a feature flag (`--no-default-features --features sim`).
 4. **Desktop simulator**: Compile the same `no_std` UI/app crates into a host window (e.g., Tauri or `eframe`) replacing only display, input, storage, and radio drivers.

@@ -27,7 +27,6 @@ Configure `Cargo.toml` with complete metadata (`name`, `version`, `edition = "20
 ```toml
 [lints.rust]
 unsafe_code = "forbid"
-unused_crate_dependencies = "warn"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -39,9 +38,10 @@ todo = "warn"
 undocumented_unsafe_blocks = "warn"
 ```
 
+- **Unused dependencies**: Avoid enabling `unused_crate_dependencies = "warn"` package-wide on split `lib` + `bin` crates (deps used only by the binary trigger false positives on the library target under `-D warnings`). Use `cargo-machete` or Cargo's package-aware unused-dependency diagnostics for multi-target packages, and enable `unused_crate_dependencies` only on single-target crates.
 - **Workspaces**: Put `[workspace.lints.rust]` and `[workspace.lints.clippy]` in the root `Cargo.toml`, and set `[lints] workspace = true` in each member crate.
 - **Lint exceptions**: Never use bare `#[allow(...)]`. Use `#[expect(clippy::..., reason = "...")]` (Rust 1.81+) so stale exceptions trigger `unfulfilled_lint_expectations`.
-- **When `unsafe` is unavoidable**: Change `unsafe_code = "deny"`, scope `#[allow(unsafe_code)]` to a single small reviewed module with a safe public API, set `clippy::undocumented_unsafe_blocks = "deny"`, and document invariants with `// SAFETY:` comments.
+- **When `unsafe` is unavoidable**: Change `unsafe_code = "deny"`, scope `#[expect(unsafe_code, reason = "...")]` to a single small reviewed module with a safe public API (so `clippy::allow_attributes` still passes under `-D warnings`), set `clippy::undocumented_unsafe_blocks = "deny"`, and document invariants with `// SAFETY:` comments.
 - **Binary + library split**: Keep logic in `src/lib.rs` and only the thin entry point in `src/main.rs` so unit, property, fuzz, doc, and integration tests all work.
 - **Toolchain pinning**: Pin `channel`, `rustfmt`, and `clippy` in `rust-toolchain.toml`.
 
@@ -70,7 +70,9 @@ cargo fmt --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 cargo nextest run --locked
-cargo test --doc --locked   # omit if crate has no src/lib.rs
+cargo nextest run --all-features --locked
+cargo test --doc --locked                  # omit if crate has no src/lib.rs
+cargo test --doc --all-features --locked   # omit if crate has no src/lib.rs
 ```
 
 ### Testing Rules
