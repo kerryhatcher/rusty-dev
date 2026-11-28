@@ -145,8 +145,9 @@ proptest! {
 ## Regression tests
 
 1. Write a regression test that detects the defect.
-2. Correct the code.
-3. Make sure that the test gives a satisfactory result.
+2. Make sure that the test fails before the code correction.
+3. Correct the code.
+4. Make sure that the test gives a satisfactory result.
 
 Include the test and the code change in the same pull request.
 
