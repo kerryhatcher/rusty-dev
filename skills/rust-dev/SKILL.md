@@ -71,8 +71,8 @@ cargo clippy --all-targets --all-features --locked -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 cargo nextest run --locked
 cargo nextest run --all-features --locked
-cargo test --doc --locked                  # omit if crate has no src/lib.rs
-cargo test --doc --all-features --locked   # omit if crate has no src/lib.rs
+cargo test --doc --locked                  # omit if package has no library target
+cargo test --doc --all-features --locked   # omit if package has no library target
 ```
 
 ### Testing Rules

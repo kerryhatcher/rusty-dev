@@ -18,7 +18,7 @@ TLS (`rustls`).
 | Database access | [`sqlx`](https://docs.rs/sqlx) | Async SQL with compile-time query checks and embedded migrations. |
 | Telemetry | [`tracing`](https://docs.rs/tracing) and [`tracing-subscriber`](https://docs.rs/tracing-subscriber) | Structured JSON logs and span-aware async diagnostics. |
 | OpenAPI specification | [`utoipa`](https://docs.rs/utoipa) | Derive OpenAPI schemas from Rust request and response structs. |
-| Outbound HTTP client | [`reqwest`](https://docs.rs/reqwest) | Use `default-features = false` with `rustls` (on `0.13+`) or `rustls-tls` (on `0.12`, plus `use_rustls_tls()` if another dependency can enable `native-tls`), and share one `Client` across handlers. |
+| Outbound HTTP client | [`reqwest`](https://docs.rs/reqwest) | Use `default-features = false` with `rustls` (on `0.13+`, plus `ClientBuilder::tls_backend_rustls()` if another dependency can enable `native-tls`) or `rustls-tls` (on `0.12`, plus `use_rustls_tls()`), and share one `Client` across handlers. |
 
 ## Application structure and shared state
 
@@ -37,10 +37,11 @@ of global variables.
 
 ## Middleware, limits, and graceful shutdown
 
-Limit request duration after headers are read, limit body size, and drain
-in-flight requests during deployments. `TimeoutLayer` runs only after Hyper
-parses request headers, so this example does not protect against clients that
-send incomplete request headers. Enforce header read timeouts at a reverse proxy.
+Limit response creation time after headers are read, limit body size, and drain
+in-flight requests during deployments. `TimeoutLayer` bounds only the service
+response future after Hyper parses request headers—it does not protect against
+clients that send incomplete request headers or bound a streaming response body
+after headers are returned. Enforce header read timeouts at a reverse proxy.
 
 ```rust
 use axum::{routing::get, Router};

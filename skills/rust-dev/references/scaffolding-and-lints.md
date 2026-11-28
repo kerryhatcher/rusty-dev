@@ -90,7 +90,7 @@ lint:
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 
-# Run tests with both default features and --all-features (omit cargo test --doc if no src/lib.rs).
+# Run tests with both default features and --all-features (omit cargo test --doc if the package has no library target).
 test:
     cargo nextest run --locked
     cargo nextest run --all-features --locked
