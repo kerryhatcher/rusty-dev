@@ -29,6 +29,14 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 - [Security policy](security-policy.md) — Private vulnerability reports, response times, and RustSec advisories
 - [Project governance](governance.md) — Roles, licenses, repository rules, and the code of conduct
 
+### Application guides
+
+- [CLI and TUI applications](cli-tui.md) — Argument parsing, terminal recovery, output streams, and binary distribution
+- [Desktop GUI applications](desktop-gui.md) — Framework selection, thread safety, security capabilities, accessibility, and code signing
+- [Web UI (WebAssembly) applications](web-ui-wasm.md) — WASM frameworks, bundle optimization, Content Security Policy, and browser tests
+- [Web API services](web-api.md) — HTTP frameworks, middleware limits, RFC 9457 errors, SQLx offline builds, and containers
+- [Embedded applications](embedded.md) — `no_std` HALs, ESP32 and AVR targets, Embassy and RTIC, memory safety, and firmware testing
+
 ## Minimum release requirements
 
 Before you give a release to an organization, make sure that the project has

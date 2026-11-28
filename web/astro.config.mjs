@@ -1,9 +1,10 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-import { REPO_URL, isIndex, loadDocs } from './src/lib/docs.ts';
+import { REPO_URL, groupDocs, loadDocs } from './src/lib/docs.ts';
 
 const docs = loadDocs();
+const guideGroups = groupDocs(docs);
 // An empty BASE_PATH (e.g. a Pages custom domain) means the site root.
 const base = (process.env.BASE_PATH ?? '/rusty-dev') || '/';
 
@@ -27,10 +28,10 @@ export default defineConfig({
       ],
       sidebar: [
         { label: 'Overview', link: '/' },
-        {
-          label: 'Guides',
-          items: docs.filter((d) => !isIndex(d)).map((d) => ({ slug: d.id, label: d.label })),
-        },
+        ...guideGroups.map((g) => ({
+          label: g.label,
+          items: g.docs.map((d) => ({ slug: d.id, label: d.label })),
+        })),
         {
           label: 'For LLMs',
           items: [

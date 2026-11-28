@@ -29,6 +29,8 @@ export interface DocFile {
   title: string;
   /** Short sidebar label (README link text), falls back to title. */
   label: string;
+  /** Sidebar group name (from optional ### headings under README Contents). */
+  group: string;
   /** One-line description in Markdown (from the README Contents list). */
   description?: string;
   /** Absolute path on disk. */
@@ -39,24 +41,61 @@ export interface DocFile {
 
 export const isIndex = (doc: DocFile) => doc.id === 'index';
 
+/** Group non-index docs by their README Contents subsection, preserving order. */
+export function groupDocs(docs: DocFile[]): { label: string; docs: DocFile[] }[] {
+  const groups = new Map<string, DocFile[]>();
+  for (const doc of docs) {
+    if (isIndex(doc)) continue;
+    const list = groups.get(doc.group) ?? [];
+    list.push(doc);
+    groups.set(doc.group, list);
+  }
+  return [...groups.entries()].map(([label, items]) => ({ label, docs: items }));
+}
+
 function titleOf(raw: string, fallback: string): string {
   const match = raw.match(/^#\s+(.+?)\s*#*\s*$/m);
   return match ? match[1].trim() : fallback;
 }
 
-/** Parse README "## Contents" bullets: `- [Label](file.md) — description`. */
-function parseContents(readme: string): Map<string, { label: string; description: string }> {
-  const out = new Map<string, { label: string; description: string }>();
+/** Parse README "## Contents" bullets and optional "### Group" headings. */
+function parseContents(
+  readme: string,
+): Map<string, { label: string; description: string; group: string }> {
+  const out = new Map<string, { label: string; description: string; group: string }>();
   const section = readme.split(/^##\s+Contents\s*$/m)[1]?.split(/^##\s+/m)[0] ?? '';
-  // Join wrapped continuation lines onto their bullet.
-  const bullets = section
-    .split(/\n(?=- )/)
-    .map((b) => b.replace(/\s*\n\s*/g, ' ').trim())
-    .filter((b) => b.startsWith('- '));
-  for (const bullet of bullets) {
-    const m = bullet.match(/^- \[([^\]]+)\]\(([^)#]+\.md)[^)]*\)\s*(?:[—–-]+\s*(.*))?$/);
-    if (m) out.set(basename(m[2]), { label: m[1].trim(), description: (m[3] ?? '').trim() });
+  let currentGroup = 'Guides';
+  let currentBullet = '';
+
+  const flushBullet = () => {
+    if (!currentBullet) return;
+    const m = currentBullet.match(/^- \[([^\]]+)\]\(([^)#]+\.md)[^)]*\)\s*(?:[—–-]+\s*(.*))?$/);
+    if (m) {
+      out.set(basename(m[2]), {
+        label: m[1].trim(),
+        description: (m[3] ?? '').trim(),
+        group: currentGroup,
+      });
+    }
+    currentBullet = '';
+  };
+
+  for (const rawLine of section.split('\n')) {
+    const line = rawLine.trim();
+    const heading = line.match(/^###\s+(.+?)\s*#*$/);
+    if (heading) {
+      flushBullet();
+      currentGroup = heading[1].trim();
+    } else if (line.startsWith('- ')) {
+      flushBullet();
+      currentBullet = line;
+    } else if (line && currentBullet) {
+      currentBullet = `${currentBullet} ${line}`;
+    } else if (!line) {
+      flushBullet();
+    }
   }
+  flushBullet();
   return out;
 }
 
@@ -80,6 +119,7 @@ export function loadDocs(): DocFile[] {
       id,
       title,
       label: file === readmeFile ? 'Overview' : (entry?.label ?? title),
+      group: entry?.group ?? 'Guides',
       description:
         file === readmeFile ? firstParagraph(raw) : entry?.description || firstParagraph(raw),
       path,
