@@ -1,0 +1,24 @@
+{
+  "extends": [
+    "html-validate:recommended"
+  ],
+  "rules": {
+    "attr-quotes": "off",
+    "void-style": "off",
+    "doctype-style": "off",
+    "attribute-boolean-style": "off",
+    "attribute-empty-style": "off",
+    "no-inline-style": "off",
+    "long-title": "warn",
+    "no-trailing-whitespace": "off",
+    "attr-delimiter": "off",
+    "attr-spacing": "off",
+    "no-implicit-close": "off",
+    "valid-id": [
+      "error",
+      {
+        "relaxed": true
+      }
+    ]
+  }
+}

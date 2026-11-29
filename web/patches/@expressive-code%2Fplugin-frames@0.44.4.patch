@@ -1,0 +1,63 @@
+diff --git a/dist/index.js b/dist/index.js
+index 2892b7f58543097bbd794e69b68e1c851d6a0faa..6e418ace1dcc003f6544caa304034c48895487b6 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -233,7 +233,7 @@ function getFramesBaseStyles({ cssVar }, options) {
+ 			background: var(--code-background);
+ 			opacity: 0.75;
+ 
+-			div {
++			span {
+ 				position: absolute;
+ 				inset: 0;
+ 				border-radius: inherit;
+@@ -276,7 +276,7 @@ function getFramesBaseStyles({ cssVar }, options) {
+ 			*/
+ 			&:hover, &:focus:focus-visible {
+ 				opacity: 1;
+-				div {
++				span {
+ 					opacity: ${cssVar("frames.inlineButtonBackgroundHoverOrFocusOpacity")};
+ 				}
+ 			}
+@@ -284,7 +284,7 @@ function getFramesBaseStyles({ cssVar }, options) {
+ 			/* On press, set active background opacity */
+ 			&:active {
+ 				opacity: 1;
+-				div {
++				span {
+ 					opacity: ${cssVar("frames.inlineButtonBackgroundActiveOpacity")};
+ 				}
+ 			}
+@@ -506,7 +506,7 @@ function extractFileNameFromCodeBlock(codeBlock) {
+ }
+ 
+ // src/copy-js-module.min.ts
+-var copy_js_module_min_default = 'try{(()=>{function l(o){let e=document.createElement("pre");Object.assign(e.style,{opacity:"0",pointerEvents:"none",position:"absolute",overflow:"hidden",left:"0",top:"0",width:"20px",height:"20px",webkitUserSelect:"auto",userSelect:"all"}),e.ariaHidden="true",e.textContent=o,document.body.appendChild(e);let a=document.createRange();a.selectNode(e);let n=getSelection();if(!n)return!1;n.removeAllRanges(),n.addRange(a);let r=!1;try{r=document.execCommand("copy")}finally{n.removeAllRanges(),document.body.removeChild(e)}return r}async function u(o){let e=o.currentTarget,a=e.dataset,n=!1,r=a.code.replace(/\\u007f/g,`\n`);try{await navigator.clipboard.writeText(r),n=!0}catch{n=l(r)}if(!n||e.parentNode?.querySelector(".feedback"))return;let c=e.parentNode?.querySelector("[aria-live]"),t=document.createElement("div");t.classList.add("feedback"),t.append(a.copied),c.append(t),t.offsetWidth,requestAnimationFrame(()=>t?.classList.add("show"));let s=()=>!t||t.classList.remove("show"),d=()=>{!t||parseFloat(getComputedStyle(t).opacity)>0||(t.remove(),t=void 0)};setTimeout(s,1500),setTimeout(d,2500),e.addEventListener("blur",s),t.addEventListener("transitioncancel",d),t.addEventListener("transitionend",d)}function i(o){o.querySelectorAll?.("[SELECTOR]").forEach(e=>e.addEventListener("click",u))}i(document);var m=new MutationObserver(o=>o.forEach(e=>e.addedNodes.forEach(a=>{i(a)})));m.observe(document.body,{childList:!0,subtree:!0});document.addEventListener("astro:page-load",()=>{i(document)});})();}catch(e){console.error("[EC] copy-js-module failed:",e)}';
++var copy_js_module_min_default = 'try{(()=>{function l(o){let e=document.createElement("pre");Object.assign(e.style,{opacity:"0",pointerEvents:"none",position:"absolute",overflow:"hidden",left:"0",top:"0",width:"20px",height:"20px",webkitUserSelect:"auto",userSelect:"all"}),e.ariaHidden="true",e.textContent=o,document.body.appendChild(e);let a=document.createRange();a.selectNode(e);let n=getSelection();if(!n)return!1;n.removeAllRanges(),n.addRange(a);let r=!1;try{r=document.execCommand("copy")}finally{n.removeAllRanges(),document.body.removeChild(e)}return r}async function u(o){let e=o.currentTarget,a=e.dataset,n=!1,r=JSON.parse(a.code);try{await navigator.clipboard.writeText(r),n=!0}catch{n=l(r)}if(!n||e.parentNode?.querySelector(".feedback"))return;let c=e.parentNode?.querySelector("[aria-live]"),t=document.createElement("div");t.classList.add("feedback"),t.append(a.copied),c.append(t),t.offsetWidth,requestAnimationFrame(()=>t?.classList.add("show"));let s=()=>!t||t.classList.remove("show"),d=()=>{!t||parseFloat(getComputedStyle(t).opacity)>0||(t.remove(),t=void 0)};setTimeout(s,1500),setTimeout(d,2500),e.addEventListener("blur",s),t.addEventListener("transitioncancel",d),t.addEventListener("transitionend",d)}function i(o){o.querySelectorAll?.("[SELECTOR]").forEach(e=>e.addEventListener("click",u))}i(document);var m=new MutationObserver(o=>o.forEach(e=>e.addedNodes.forEach(a=>{i(a)})));m.observe(document.body,{childList:!0,subtree:!0});document.addEventListener("astro:page-load",()=>{i(document)});})();}catch(e){console.error("[EC] copy-js-module failed:",e)}';
+ 
+ // src/index.ts
+ var pluginFramesTexts = new PluginTexts({
+@@ -570,18 +570,20 @@ function pluginFrames(options = {}) {
+           if (options.removeCommentsWhenCopyingTerminalFrames && isTerminal) {
+             codeToCopy = codeToCopy.replace(/(?<=^|\n)\s*#.*($|\n+)/g, "").trim();
+           }
+-          codeToCopy = codeToCopy.replace(/\n/g, "\x7F");
++          codeToCopy = JSON.stringify(codeToCopy);
+           extraElements.push(
+             h("div", { className: "copy" }, [
+               h("div", { "aria-live": "polite" }),
+               h(
+                 "button",
+                 {
++                  type: "button",
++                  "aria-label": texts.copyButtonTooltip,
+                   title: texts.copyButtonTooltip,
+                   "data-copied": texts.copyButtonCopied,
+                   "data-code": codeToCopy
+                 },
+-                [h("div")]
++                [h("span")]
+               )
+             ])
+           );
