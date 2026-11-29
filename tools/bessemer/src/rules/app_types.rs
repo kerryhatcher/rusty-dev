@@ -206,87 +206,125 @@ enum Tok {
     Literal,
 }
 
+/// A cursor over Rust source that produces [`Tok`] values.
+struct Lexer {
+    chars: Vec<char>,
+    pos: usize,
+}
+
+impl Lexer {
+    fn peek(&self, offset: usize) -> Option<char> {
+        self.chars.get(self.pos + offset).copied()
+    }
+
+    fn skip_line_comment(&mut self) {
+        while self.peek(0).is_some_and(|c| c != '\n') {
+            self.pos += 1;
+        }
+    }
+
+    /// Skip a block comment, including nested ones.
+    fn skip_block_comment(&mut self) {
+        let mut depth = 0;
+        loop {
+            match (self.peek(0), self.peek(1)) {
+                (Some('/'), Some('*')) => {
+                    depth += 1;
+                    self.pos += 2;
+                }
+                (Some('*'), Some('/')) => {
+                    depth -= 1;
+                    self.pos += 2;
+                    if depth == 0 {
+                        return;
+                    }
+                }
+                (Some(_), _) => self.pos += 1,
+                (None, _) => return,
+            }
+        }
+    }
+
+    /// Skip a string whose body starts at `body_start`. `hashes` is the number of `#` of a raw string.
+    fn skip_string(&mut self, hashes: usize, body_start: usize) {
+        self.pos = body_start;
+        while let Some(c) = self.peek(0) {
+            if hashes == 0 && c == '\\' {
+                self.pos += 2;
+            } else if c == '"' && (1..=hashes).all(|k| self.peek(k) == Some('#')) {
+                self.pos += 1 + hashes;
+                return;
+            } else {
+                self.pos += 1;
+            }
+        }
+    }
+
+    /// A character literal (`'x'`, `'\n'`) or a lifetime (`'a`).
+    fn char_or_lifetime(&mut self) -> Tok {
+        if self.peek(1) == Some('\\') {
+            self.pos += 2;
+            while self.peek(0).is_some_and(|c| c != '\'') {
+                self.pos += 1;
+            }
+            self.pos += 1;
+            Tok::Literal
+        } else if self.peek(2) == Some('\'') {
+            self.pos += 3;
+            Tok::Literal
+        } else {
+            self.pos += 1;
+            Tok::Punct('\'')
+        }
+    }
+
+    fn ident(&mut self) -> Tok {
+        let start = self.pos;
+        while self
+            .peek(0)
+            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        {
+            self.pos += 1;
+        }
+        Tok::Ident(self.chars[start..self.pos].iter().collect())
+    }
+
+    /// Read the next token. Returns `None` after skipping white space or a comment.
+    fn next_token(&mut self) -> Option<Tok> {
+        let ch = self.peek(0)?;
+        match (ch, self.peek(1)) {
+            (c, _) if c.is_whitespace() => self.pos += 1,
+            ('/', Some('/')) => self.skip_line_comment(),
+            ('/', Some('*')) => self.skip_block_comment(),
+            ('"', _) => {
+                self.skip_string(0, self.pos + 1);
+                return Some(Tok::Literal);
+            }
+            ('r', Some('"' | '#')) if raw_string_start(&self.chars, self.pos).is_some() => {
+                let (hashes, body) = raw_string_start(&self.chars, self.pos)?;
+                self.skip_string(hashes, body);
+                return Some(Tok::Literal);
+            }
+            ('\'', _) => return Some(self.char_or_lifetime()),
+            (c, _) if c.is_alphanumeric() || c == '_' => return Some(self.ident()),
+            (c, _) => {
+                self.pos += 1;
+                return Some(Tok::Punct(c));
+            }
+        }
+        None
+    }
+}
+
 /// Split Rust source into tokens, skipping comments (also nested block comments).
 fn rust_tokens(text: &str) -> Vec<Tok> {
-    let c: Vec<char> = text.chars().collect();
+    let mut lexer = Lexer {
+        chars: text.chars().collect(),
+        pos: 0,
+    };
     let mut out = Vec::new();
-    let mut i = 0;
-    while i < c.len() {
-        let ch = c[i];
-        let next = c.get(i + 1).copied();
-        if ch.is_whitespace() {
-            i += 1;
-        } else if ch == '/' && next == Some('/') {
-            while i < c.len() && c[i] != '\n' {
-                i += 1;
-            }
-        } else if ch == '/' && next == Some('*') {
-            let mut depth = 1;
-            i += 2;
-            while i < c.len() && depth > 0 {
-                if c[i] == '/' && c.get(i + 1) == Some(&'*') {
-                    depth += 1;
-                    i += 2;
-                } else if c[i] == '*' && c.get(i + 1) == Some(&'/') {
-                    depth -= 1;
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-            }
-        } else if ch == '"'
-            || (ch == 'r' && matches!(next, Some('"' | '#')) && raw_string_start(&c, i).is_some())
-        {
-            let (hashes, body_start) = if ch == '"' {
-                (0, i + 1)
-            } else {
-                raw_string_start(&c, i).unwrap_or((0, i + 1))
-            };
-            i = body_start;
-            while i < c.len() {
-                if hashes == 0 && c[i] == '\\' {
-                    i += 2;
-                } else if c[i] == '"'
-                    && c[i + 1..]
-                        .iter()
-                        .take(hashes)
-                        .filter(|&&x| x == '#')
-                        .count()
-                        == hashes
-                {
-                    i += 1 + hashes;
-                    break;
-                } else {
-                    i += 1;
-                }
-            }
-            out.push(Tok::Literal);
-        } else if ch == '\'' {
-            // A character literal (`'x'`, `'\n'`) or a lifetime (`'a`).
-            if next == Some('\\') {
-                i += 2;
-                while i < c.len() && c[i] != '\'' {
-                    i += 1;
-                }
-                i += 1;
-                out.push(Tok::Literal);
-            } else if c.get(i + 2) == Some(&'\'') {
-                i += 3;
-                out.push(Tok::Literal);
-            } else {
-                out.push(Tok::Punct('\''));
-                i += 1;
-            }
-        } else if ch.is_alphanumeric() || ch == '_' {
-            let start = i;
-            while i < c.len() && (c[i].is_alphanumeric() || c[i] == '_') {
-                i += 1;
-            }
-            out.push(Tok::Ident(c[start..i].iter().collect()));
-        } else {
-            out.push(Tok::Punct(ch));
-            i += 1;
-        }
+    while lexer.pos < lexer.chars.len() {
+        out.extend(lexer.next_token());
     }
     out
 }
