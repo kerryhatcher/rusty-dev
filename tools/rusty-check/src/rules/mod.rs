@@ -1,6 +1,7 @@
 //! The rule catalogue.
 
 pub mod cargo;
+pub mod ci;
 pub mod toolchain;
 
 use crate::rule::Rule;
