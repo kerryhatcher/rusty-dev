@@ -352,7 +352,9 @@ fn non_utf8_project_path_with_json_exits_2() {
     use std::os::unix::ffi::OsStrExt;
     let d = TempDir::new().unwrap();
     let dir = d.path().join(std::ffi::OsStr::from_bytes(b"proj-\xff"));
-    fs::create_dir(&dir).unwrap();
+    if fs::create_dir(&dir).is_err() {
+        return; // This filesystem (for example APFS) rejects names that are not UTF-8.
+    }
     fs::write(
         dir.join("Cargo.toml"),
         "[package]\nname=\"x\"\nedition=\"2024\"\n",
