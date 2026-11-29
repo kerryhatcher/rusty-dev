@@ -4,7 +4,11 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::rule::{Finding, ProjectType, Tier};
+use crate::rule::{Finding, ProjectType, Status, Tier};
+
+pub mod human;
+pub mod json;
+pub mod markdown;
 
 /// Schema version of the JSON report.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -78,4 +82,64 @@ pub struct Report {
     pub findings: Vec<Finding>,
     /// Counts.
     pub summary: Summary,
+}
+
+/// Output format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// Terminal report, with colour when enabled.
+    Human,
+    /// JSON with a stable schema.
+    Json,
+    /// Markdown, without colour.
+    Markdown,
+}
+
+/// Render the report in `format`. `color` only affects `Human`.
+#[must_use]
+pub fn render(report: &Report, format: Format, color: bool) -> String {
+    match format {
+        Format::Human => human::render(report, color),
+        Format::Json => json::render(report),
+        Format::Markdown => markdown::render(report),
+    }
+}
+
+/// Failed findings, most severe first, then in catalogue order.
+pub(crate) fn failures(report: &Report) -> Vec<&Finding> {
+    let mut v: Vec<&Finding> = report
+        .findings
+        .iter()
+        .filter(|f| f.status == Status::Fail)
+        .collect();
+    v.sort_by_key(|f| std::cmp::Reverse(f.severity));
+    v
+}
+
+/// `path` or `path:line` for a finding.
+pub(crate) fn location(f: &Finding) -> Option<String> {
+    let path = f.path.as_ref()?.display().to_string();
+    Some(match f.line {
+        Some(l) => format!("{path}:{l}"),
+        None => path,
+    })
+}
+
+fn severity_word(s: crate::rule::Severity) -> &'static str {
+    match s {
+        crate::rule::Severity::Error => "error",
+        crate::rule::Severity::Warn => "warn",
+        crate::rule::Severity::Info | crate::rule::Severity::Off => "info",
+    }
+}
+
+fn type_word(t: ProjectType) -> &'static str {
+    match t {
+        ProjectType::Library => "library",
+        ProjectType::CliTui => "cli-tui",
+        ProjectType::Gui => "gui",
+        ProjectType::WasmUi => "wasm-ui",
+        ProjectType::WebApi => "web-api",
+        ProjectType::Embedded => "embedded",
+    }
 }
