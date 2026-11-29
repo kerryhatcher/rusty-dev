@@ -38,3 +38,13 @@ pub fn failure(o: &crate::rule::Outcome) -> (String, String) {
         other => panic!("expected failure, got {other:?}"),
     }
 }
+
+/// Run `f` on a thread. Panic when it does not finish within `secs` seconds.
+pub fn within<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(secs))
+        .unwrap_or_else(|_| panic!("did not finish within {secs} s"))
+}

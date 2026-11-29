@@ -101,7 +101,11 @@ impl Project {
     /// Read `rel` as text. `None` when missing or not UTF-8.
     #[must_use]
     pub fn read(&self, rel: &str) -> Option<String> {
-        fs::read_to_string(self.root.join(rel)).ok()
+        let path = self.root.join(rel);
+        if !path.is_file() {
+            return None;
+        }
+        fs::read_to_string(path).ok()
     }
 
     /// The root manifest and every member manifest, with their relative paths.
@@ -130,13 +134,18 @@ impl Project {
 
 fn read_toml(root: &Path, rel: &str, errors: &mut Vec<(PathBuf, String)>) -> Option<toml::Table> {
     let path = root.join(rel);
+    if !path.is_file() {
+        if path.exists() {
+            errors.push((PathBuf::from(rel), "not a regular file".to_string()));
+        }
+        return None;
+    }
     let text = match fs::read_to_string(&path) {
         Ok(t) => t,
-        Err(e) if path.exists() => {
+        Err(e) => {
             errors.push((PathBuf::from(rel), e.to_string()));
             return None;
         }
-        Err(_) => return None,
     };
     match text.parse::<toml::Table>() {
         Ok(t) => Some(t),
@@ -147,33 +156,91 @@ fn read_toml(root: &Path, rel: &str, errors: &mut Vec<(PathBuf, String)>) -> Opt
     }
 }
 
+/// Match `name` against a pattern with `*` and `?`.
+fn wildcard_match(pattern: &str, name: &str) -> bool {
+    fn go(p: &[char], n: &[char]) -> bool {
+        match p.split_first() {
+            None => n.is_empty(),
+            Some(('*', rest)) => (0..=n.len()).any(|i| go(rest, &n[i..])),
+            Some(('?', rest)) => !n.is_empty() && go(rest, &n[1..]),
+            Some((c, rest)) => n.first() == Some(c) && go(rest, &n[1..]),
+        }
+    }
+    let p: Vec<char> = pattern.chars().collect();
+    let n: Vec<char> = name.chars().collect();
+    go(&p, &n)
+}
+
+/// Expand a workspace member pattern to directories (relative to `root`).
+/// Symlinked directories are not followed.
+fn expand_member(root: &Path, pattern: &str) -> Vec<PathBuf> {
+    let mut current = vec![PathBuf::new()];
+    for seg in pattern.split('/').filter(|s| !s.is_empty() && *s != ".") {
+        let mut next = Vec::new();
+        for base in &current {
+            if seg.contains(['*', '?']) {
+                let Ok(rd) = fs::read_dir(root.join(base)) else {
+                    continue;
+                };
+                let mut found: Vec<PathBuf> = rd
+                    .filter_map(Result::ok)
+                    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                    .filter(|e| wildcard_match(seg, &e.file_name().to_string_lossy()))
+                    .map(|e| base.join(e.file_name()))
+                    .collect();
+                found.sort();
+                next.extend(found);
+            } else {
+                next.push(base.join(seg));
+            }
+        }
+        current = next;
+    }
+    current
+}
+
 fn load_members(
     root: &Path,
     manifest: &toml::Table,
     errors: &mut Vec<(PathBuf, String)>,
 ) -> Vec<Member> {
-    let Some(list) = manifest
-        .get("workspace")
-        .and_then(|w| w.get("members"))
-        .and_then(toml::Value::as_array)
-    else {
-        return Vec::new();
+    let strings = |key: &str| -> Vec<String> {
+        manifest
+            .get("workspace")
+            .and_then(|w| w.get(key))
+            .and_then(toml::Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
     };
+    let excluded: Vec<PathBuf> = strings("exclude")
+        .iter()
+        .flat_map(|e| expand_member(root, e))
+        .collect();
     let mut dirs: Vec<PathBuf> = Vec::new();
-    for entry in list.iter().filter_map(toml::Value::as_str) {
-        if let Some(prefix) = entry.strip_suffix("/*") {
-            if let Ok(rd) = fs::read_dir(root.join(prefix)) {
-                let mut found: Vec<PathBuf> = rd
-                    .filter_map(Result::ok)
-                    .map(|e| e.path())
-                    .filter(|p| p.join("Cargo.toml").is_file())
-                    .filter_map(|p| p.strip_prefix(root).ok().map(Path::to_path_buf))
-                    .collect();
-                found.sort();
-                dirs.extend(found);
+    for entry in strings("members") {
+        let has_wildcard = entry.contains(['*', '?']);
+        let found = expand_member(root, &entry);
+        if found.is_empty() && !has_wildcard {
+            continue; // "." names the root package.
+        }
+        for dir in found {
+            if dir.as_os_str().is_empty() || excluded.contains(&dir) || dirs.contains(&dir) {
+                continue;
             }
-        } else {
-            dirs.push(PathBuf::from(entry));
+            if !root.join(&dir).join("Cargo.toml").is_file() {
+                if !has_wildcard {
+                    errors.push((
+                        dir.join("Cargo.toml"),
+                        format!("workspace member not found: {entry}"),
+                    ));
+                }
+                continue;
+            }
+            dirs.push(dir);
         }
     }
     let mut members = Vec::new();
@@ -194,6 +261,7 @@ fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workf
     let mut paths: Vec<PathBuf> = rd
         .filter_map(Result::ok)
         .map(|e| e.path())
+        .filter(|p| p.is_file())
         .filter(|p| matches!(p.extension().and_then(|e| e.to_str()), Some("yml" | "yaml")))
         .collect();
     paths.sort();
@@ -215,12 +283,12 @@ fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workf
     out
 }
 
+/// Names of the dependencies that ship in the product: `[dependencies]`,
+/// `[workspace.dependencies]`, and `[target.*.dependencies]`. Dev and build dependencies do not count.
 fn dep_names(table: &toml::Table) -> Vec<String> {
     let mut names = Vec::new();
-    for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(t) = table.get(key).and_then(toml::Value::as_table) {
-            names.extend(t.keys().cloned());
-        }
+    if let Some(t) = table.get("dependencies").and_then(toml::Value::as_table) {
+        names.extend(t.keys().cloned());
     }
     if let Some(t) = table
         .get("workspace")
@@ -228,6 +296,13 @@ fn dep_names(table: &toml::Table) -> Vec<String> {
         .and_then(toml::Value::as_table)
     {
         names.extend(t.keys().cloned());
+    }
+    if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
+        for t in targets.values() {
+            if let Some(d) = t.get("dependencies").and_then(toml::Value::as_table) {
+                names.extend(d.keys().cloned());
+            }
+        }
     }
     names
 }
@@ -407,5 +482,98 @@ mod tests {
         assert!(!p.exists("nope"));
         assert_eq!(p.read("justfile").as_deref(), Some("ci:\n"));
         assert_eq!(p.read("nope"), None);
+    }
+
+    #[test]
+    fn members_glob_star_and_prefix_patterns() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"*\", \"crates/foo-*\"]\n",
+        );
+        write(&d, "x/Cargo.toml", PKG);
+        write(&d, "crates/foo-a/Cargo.toml", PKG);
+        write(&d, "crates/bar/Cargo.toml", PKG);
+        let p = Project::load(d.path(), None).unwrap();
+        let mut dirs: Vec<String> = p
+            .members
+            .iter()
+            .map(|m| m.dir.display().to_string())
+            .collect();
+        dirs.sort();
+        assert_eq!(dirs, ["crates/foo-a", "x"]);
+    }
+
+    #[test]
+    fn members_exclude_and_dot_are_handled() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            &format!("{PKG}[workspace]\nmembers = [\".\", \"a\", \"b\"]\nexclude = [\"b\"]\n"),
+        );
+        write(&d, "a/Cargo.toml", PKG);
+        write(&d, "b/Cargo.toml", PKG);
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.members.len(), 1);
+        assert_eq!(p.all_manifests().len(), 2);
+    }
+
+    #[test]
+    fn unresolved_member_is_recorded() {
+        let d = TempDir::new().unwrap();
+        write(&d, "Cargo.toml", "[workspace]\nmembers = [\"missing\"]\n");
+        let p = Project::load(d.path(), None).unwrap();
+        assert!(
+            p.parse_errors.iter().any(|(_, e)| e.contains("missing")),
+            "{:?}",
+            p.parse_errors
+        );
+    }
+
+    #[test]
+    fn dev_dependencies_do_not_set_project_type() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            &format!("{PKG}[dependencies]\nclap = \"4\"\n[dev-dependencies]\naxum = \"0.8\"\n"),
+        );
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.project_type, ProjectType::CliTui);
+    }
+
+    #[test]
+    fn target_specific_dependencies_set_project_type() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            &format!("{PKG}[target.'cfg(unix)'.dependencies]\naxum = \"0.8\"\n"),
+        );
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.project_type, ProjectType::WebApi);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn fifo_named_like_a_project_file_does_not_hang() {
+        let d = TempDir::new().unwrap();
+        write(&d, "Cargo.toml", PKG);
+        let fifo = d.path().join("justfile");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let root = d.path().to_path_buf();
+        let got = crate::testutil::within(10, move || {
+            let p = Project::load(&root, None).unwrap();
+            (p.read("justfile"), p.read("Cargo.toml").is_some())
+        });
+        assert_eq!(got, (None, true));
     }
 }

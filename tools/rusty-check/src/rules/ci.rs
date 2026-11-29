@@ -144,19 +144,40 @@ fn join_continuations(script: &str) -> Vec<String> {
     out
 }
 
-fn needs_locked(cmd: &str) -> bool {
-    let mut tokens = cmd.split_whitespace();
-    while let Some(t) = tokens.next() {
-        if t == "cargo" {
-            let mut next = tokens.next();
-            while next.is_some_and(|n| n.starts_with('+')) {
-                next = tokens.next();
-            }
-            return next.is_some_and(|sub| LOCKED_SUBCOMMANDS.contains(&sub))
-                && !cmd.contains("--locked");
+/// Remove a `#` comment from a shell line.
+fn strip_comment(line: &str) -> &str {
+    let mut prev_space = true;
+    for (i, ch) in line.char_indices() {
+        if ch == '#' && prev_space {
+            return &line[..i];
         }
+        prev_space = ch.is_whitespace();
     }
-    false
+    line
+}
+
+/// Split a shell line into simple commands at `&&`, `||`, `;`, and `|`.
+fn segments(line: &str) -> Vec<String> {
+    line.replace("&&", ";")
+        .replace("||", ";")
+        .replace('|', ";")
+        .split(';')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// True when the command is a cargo build command without `--locked`.
+fn needs_locked(cmd: &str) -> bool {
+    let mut tokens = cmd.split_whitespace().skip_while(|t| t.contains('='));
+    if tokens.next() != Some("cargo") {
+        return false;
+    }
+    let mut sub = tokens.next();
+    while sub.is_some_and(|n| n.starts_with('+')) {
+        sub = tokens.next();
+    }
+    sub.is_some_and(|s| LOCKED_SUBCOMMANDS.contains(&s)) && !cmd.contains("--locked")
 }
 
 fn locked_flag(p: &Project) -> Outcome {
@@ -171,6 +192,7 @@ fn locked_flag(p: &Project) -> Outcome {
             };
             for cmd in join_continuations(script)
                 .iter()
+                .flat_map(|l| segments(strip_comment(l)))
                 .filter(|c| needs_locked(c))
             {
                 let shown = cmd.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -492,5 +514,29 @@ mod tests {
                 .iter()
                 .any(|f| f.id == "project/parse-error" && f.message.contains("ci.yml"))
         );
+    }
+
+    #[test]
+    fn locked_flag_checks_each_command_segment() {
+        let (_d, p) = proj(
+            "on: push\njobs:\n  a:\n    steps:\n      - run: cargo fmt --check && cargo test\n",
+        );
+        assert!(failure(&locked_flag(&p)).0.contains("cargo test"));
+        let (_d, p) = proj(
+            "on: push\njobs:\n  a:\n    steps:\n      - run: echo \"cargo test --locked is good\"; cargo clippy\n",
+        );
+        assert!(failure(&locked_flag(&p)).0.contains("cargo clippy"));
+        let (_d, p) = proj(
+            "on: push\njobs:\n  a:\n    steps:\n      - run: cargo fmt --check && cargo test --locked\n",
+        );
+        assert!(passes(&locked_flag(&p)));
+    }
+
+    #[test]
+    fn locked_flag_ignores_comments() {
+        let (_d, p) = proj(
+            "on: push\njobs:\n  a:\n    steps:\n      - run: |\n          # cargo build is run below\n          cargo build --locked # cargo test\n",
+        );
+        assert!(passes(&locked_flag(&p)));
     }
 }

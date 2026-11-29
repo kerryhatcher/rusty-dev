@@ -30,17 +30,23 @@ fn nextest(p: &Project) -> Outcome {
     )
 }
 
-fn rs_has_tests(dir: &Path, depth: u32) -> bool {
+pub(crate) fn rs_has_tests(dir: &Path, depth: u32) -> bool {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return false;
     };
     for e in rd.filter_map(Result::ok) {
+        let Ok(kind) = e.file_type() else { continue };
         let path = e.path();
-        if path.is_dir() {
-            if depth > 0 && rs_has_tests(&path, depth - 1) {
+        if kind.is_dir() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if depth > 0
+                && !matches!(name.as_str(), "target" | ".git")
+                && rs_has_tests(&path, depth - 1)
+            {
                 return true;
             }
-        } else if path.extension().is_some_and(|x| x == "rs")
+        } else if kind.is_file()
+            && path.extension().is_some_and(|x| x == "rs")
             && std::fs::read_to_string(&path)
                 .is_ok_and(|t| t.contains("#[test]") || t.contains("#[cfg(test)]"))
         {

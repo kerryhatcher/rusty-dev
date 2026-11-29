@@ -329,3 +329,19 @@ fn malformed_manifest_does_not_panic() {
             .any(|f| f["id"] == "project/parse-error")
     );
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn list_rules_reports_failed_stdout_without_panic() {
+    let full = fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_rusty-check"))
+        .arg("--list-rules")
+        .stdout(full)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("panicked at"));
+}

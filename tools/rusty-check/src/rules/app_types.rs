@@ -60,22 +60,25 @@ fn dependency<'a>(p: &'a Project, name: &str) -> Option<&'a Value> {
 }
 
 /// True when any text file under the project (not `target`, `.git`, `node_modules`) contains `needle`.
+/// Symlinks are not followed. Only regular files are read.
 fn project_contains(p: &Project, needle: &str) -> bool {
     fn walk(dir: &Path, needle: &str, depth: u32) -> bool {
         let Ok(rd) = std::fs::read_dir(dir) else {
             return false;
         };
         for e in rd.filter_map(Result::ok) {
+            let Ok(kind) = e.file_type() else { continue };
             let path = e.path();
-            let name = e.file_name().to_string_lossy().into_owned();
-            if path.is_dir() {
+            if kind.is_dir() {
+                let name = e.file_name().to_string_lossy().into_owned();
                 if depth > 0
                     && !matches!(name.as_str(), "target" | ".git" | "node_modules" | "dist")
                     && walk(&path, needle, depth - 1)
                 {
                     return true;
                 }
-            } else if path.metadata().is_ok_and(|m| m.len() < 1_000_000)
+            } else if kind.is_file()
+                && path.metadata().is_ok_and(|m| m.len() < 1_000_000)
                 && std::fs::read_to_string(&path).is_ok_and(|t| t.contains(needle))
             {
                 return true;
@@ -183,12 +186,18 @@ fn dockerfile(p: &Project) -> Outcome {
     )
 }
 
+/// True when the source has `#![no_std]` or `#![cfg_attr(..., no_std)]`.
+fn declares_no_std(text: &str) -> bool {
+    text.lines()
+        .map(str::trim_start)
+        .any(|l| l.starts_with("#![") && l.contains("no_std"))
+}
+
 fn no_std(p: &Project) -> Outcome {
     let found = p.all_manifests().into_iter().any(|(path, _)| {
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
         ["src/main.rs", "src/lib.rs"].iter().any(|f| {
-            std::fs::read_to_string(p.root.join(&dir).join(f))
-                .is_ok_and(|t| t.contains("#![no_std]"))
+            std::fs::read_to_string(p.root.join(&dir).join(f)).is_ok_and(|t| declares_no_std(&t))
         })
     });
     check(
@@ -406,5 +415,38 @@ mod tests {
         let report = crate::engine::evaluate(&p, &rules, &crate::config::Config::default());
         assert!(report.findings.iter().all(|f| !f.id.starts_with("cli/")));
         assert!(report.findings.iter().any(|f| f.id.starts_with("web-api/")));
+    }
+
+    #[test]
+    fn no_std_accepts_cfg_attr_form() {
+        let (_d, p) = project(&[("src/lib.rs", "#![cfg_attr(not(test), no_std)]\n")]);
+        assert!(passes(&no_std(&p)));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn walkers_do_not_follow_symlinks_or_read_fifos() {
+        let (d, _p) = project(&[("src/lib.rs", "")]);
+        for i in 0..8 {
+            std::os::unix::fs::symlink(".", d.path().join(format!("src/l{i}"))).unwrap();
+            std::os::unix::fs::symlink(".", d.path().join(format!("l{i}"))).unwrap();
+        }
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(d.path().join("pipe"))
+                .status()
+                .unwrap()
+                .success()
+        );
+        let root = d.path().to_path_buf();
+        let (contains, tests) = crate::testutil::within(10, move || {
+            let p = Project::load(&root, None).unwrap();
+            (
+                project_contains(&p, "needle-not-present"),
+                crate::rules::testing::rs_has_tests(&root.join("src"), 8),
+            )
+        });
+        assert!(!contains);
+        assert!(!tests);
     }
 }

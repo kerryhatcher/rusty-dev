@@ -57,11 +57,11 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
 fn execute(cli: &Cli) -> Result<u8, String> {
     let rules = rules::all();
     if cli.list_rules {
-        print!("{}", list_rules(&rules));
+        emit(&list_rules(&rules))?;
         return Ok(EXIT_PASS);
     }
     if let Some(id) = &cli.explain {
-        print!("{}", explain(&rules, id)?);
+        emit(&explain(&rules, id)?)?;
         return Ok(EXIT_PASS);
     }
 
@@ -100,6 +100,19 @@ fn execute(cli: &Cli) -> Result<u8, String> {
     } else {
         EXIT_GATE
     })
+}
+
+/// Write to stdout. A closed pipe ends the output quietly.
+fn emit(text: &str) -> Result<(), String> {
+    match std::io::stdout()
+        .write_all(text.as_bytes())
+        .and_then(|()| std::io::stdout().flush())
+    {
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
+            Err(format!("cannot write to stdout: {e}"))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn load_config(cli: &Cli) -> Result<Config, String> {
