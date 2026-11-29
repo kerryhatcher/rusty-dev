@@ -105,3 +105,19 @@ fn sarif_locations() {
 fn sarif_snapshot() {
     insta::assert_snapshot!(render(&common::sample_report(), Format::Sarif, false));
 }
+
+#[test]
+fn sarif_percent_encodes_paths() {
+    let mut r = common::sample_report();
+    r.findings[0].path = Some(std::path::PathBuf::from(".github/workflows/ci#1 a?.yml"));
+    let v: serde_json::Value = serde_json::from_str(&render(&r, Format::Sarif, false)).unwrap();
+    let results = v["runs"][0]["results"].as_array().unwrap();
+    let res = results
+        .iter()
+        .find(|x| x["ruleId"] == "cargo/edition-2024")
+        .unwrap();
+    assert_eq!(
+        res["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        ".github/workflows/ci%231%20a%3F.yml"
+    );
+}

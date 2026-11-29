@@ -16,6 +16,19 @@ pub enum LoadError {
     NoManifest(PathBuf),
 }
 
+/// Largest text file the tool reads.
+pub(crate) const MAX_TEXT_BYTES: u64 = 1_000_000;
+
+/// Read a regular file (symlinks to regular files are allowed) as UTF-8 text.
+/// Returns `None` for devices, FIFOs, directories, files over [`MAX_TEXT_BYTES`], and non-UTF-8 data.
+pub(crate) fn read_small_text(path: &Path) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_TEXT_BYTES {
+        return None;
+    }
+    fs::read_to_string(path).ok()
+}
+
 /// A workspace member crate.
 #[derive(Debug, Clone)]
 pub struct Member {
@@ -101,11 +114,7 @@ impl Project {
     /// Read `rel` as text. `None` when missing or not UTF-8.
     #[must_use]
     pub fn read(&self, rel: &str) -> Option<String> {
-        let path = self.root.join(rel);
-        if !path.is_file() {
-            return None;
-        }
-        fs::read_to_string(path).ok()
+        read_small_text(&self.root.join(rel))
     }
 
     /// The root manifest and every member manifest, with their relative paths.
@@ -171,14 +180,43 @@ fn wildcard_match(pattern: &str, name: &str) -> bool {
     go(&p, &n)
 }
 
+/// All directories below `base` (not following symlinks), including `base`. Depth is limited.
+fn descendant_dirs(root: &Path, base: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    out.push(base.to_path_buf());
+    if depth == 0 {
+        return;
+    }
+    let Ok(rd) = fs::read_dir(root.join(base)) else {
+        return;
+    };
+    let mut subdirs: Vec<PathBuf> = rd
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| {
+            !matches!(
+                e.file_name().to_string_lossy().as_ref(),
+                "target" | ".git" | "node_modules"
+            )
+        })
+        .map(|e| base.join(e.file_name()))
+        .collect();
+    subdirs.sort();
+    for d in subdirs {
+        descendant_dirs(root, &d, depth - 1, out);
+    }
+}
+
 /// Expand a workspace member pattern to directories (relative to `root`).
+/// `*` and `?` match inside one path segment. `**` matches zero or more directory levels.
 /// Symlinked directories are not followed.
 fn expand_member(root: &Path, pattern: &str) -> Vec<PathBuf> {
     let mut current = vec![PathBuf::new()];
     for seg in pattern.split('/').filter(|s| !s.is_empty() && *s != ".") {
         let mut next = Vec::new();
         for base in &current {
-            if seg.contains(['*', '?']) {
+            if seg == "**" {
+                descendant_dirs(root, base, 8, &mut next);
+            } else if seg.contains(['*', '?']) {
                 let Ok(rd) = fs::read_dir(root.join(base)) else {
                     continue;
                 };
@@ -199,11 +237,65 @@ fn expand_member(root: &Path, pattern: &str) -> Vec<PathBuf> {
     current
 }
 
+/// Collapse `.` and `..` in a relative path. `None` when the path leaves the root.
+fn normalize_relative(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::Normal(p) => out.push(p),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// Directories named by `path = "..."` in the dependency tables of a manifest.
+fn path_dependencies(manifest: &toml::Table) -> Vec<String> {
+    let mut tables: Vec<&toml::Table> = Vec::new();
+    for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        if let Some(t) = manifest.get(key).and_then(toml::Value::as_table) {
+            tables.push(t);
+        }
+    }
+    if let Some(t) = manifest
+        .get("workspace")
+        .and_then(|w| w.get("dependencies"))
+        .and_then(toml::Value::as_table)
+    {
+        tables.push(t);
+    }
+    if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
+        for target in targets.values() {
+            for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
+                if let Some(t) = target.get(key).and_then(toml::Value::as_table) {
+                    tables.push(t);
+                }
+            }
+        }
+    }
+    tables
+        .into_iter()
+        .flat_map(toml::Table::values)
+        .filter_map(|v| v.get("path").and_then(toml::Value::as_str))
+        .map(str::to_string)
+        .collect()
+}
+
 fn load_members(
     root: &Path,
     manifest: &toml::Table,
     errors: &mut Vec<(PathBuf, String)>,
 ) -> Vec<Member> {
+    if !manifest.contains_key("workspace") {
+        return Vec::new();
+    }
     let strings = |key: &str| -> Vec<String> {
         manifest
             .get("workspace")
@@ -250,7 +342,47 @@ fn load_members(
             members.push(Member { dir, manifest });
         }
     }
+    add_implicit_members(root, manifest, &excluded, &mut members, errors);
     members
+}
+
+/// Cargo makes path dependencies that live inside the workspace directory members too.
+/// Follow them from the root and from each member. Discovery stays offline.
+fn add_implicit_members(
+    root: &Path,
+    root_manifest: &toml::Table,
+    excluded: &[PathBuf],
+    members: &mut Vec<Member>,
+    errors: &mut Vec<(PathBuf, String)>,
+) {
+    let mut queue: Vec<(PathBuf, Vec<String>)> =
+        vec![(PathBuf::new(), path_dependencies(root_manifest))];
+    queue.extend(
+        members
+            .iter()
+            .map(|m| (m.dir.clone(), path_dependencies(&m.manifest))),
+    );
+    while let Some((from, deps)) = queue.pop() {
+        for dep in deps {
+            let Some(dir) = normalize_relative(&from.join(&dep)) else {
+                continue; // The path leaves the workspace.
+            };
+            if dir.as_os_str().is_empty()
+                || excluded.contains(&dir)
+                || members.iter().any(|m| m.dir == dir)
+            {
+                continue;
+            }
+            let rel = dir.join("Cargo.toml");
+            if !root.join(&rel).is_file() {
+                continue;
+            }
+            if let Some(manifest) = read_toml(root, &rel.to_string_lossy(), errors) {
+                queue.push((dir.clone(), path_dependencies(&manifest)));
+                members.push(Member { dir, manifest });
+            }
+        }
+    }
 }
 
 fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workflow> {
@@ -574,5 +706,95 @@ mod tests {
             (p.read("justfile"), p.read("Cargo.toml").is_some())
         });
         assert_eq!(got, (None, true));
+    }
+
+    #[test]
+    fn members_double_star_matches_zero_or_more_levels() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"crates/**/app\"]\n",
+        );
+        write(&d, "crates/app/Cargo.toml", PKG);
+        write(&d, "crates/team/nested/app/Cargo.toml", PKG);
+        write(&d, "crates/team/other/Cargo.toml", PKG);
+        let p = Project::load(d.path(), None).unwrap();
+        let mut dirs: Vec<PathBuf> = p.members.iter().map(|m| m.dir.clone()).collect();
+        dirs.sort();
+        assert_eq!(
+            dirs,
+            [
+                PathBuf::from("crates").join("app"),
+                PathBuf::from("crates")
+                    .join("team")
+                    .join("nested")
+                    .join("app"),
+            ]
+        );
+    }
+
+    #[test]
+    fn path_dependencies_inside_the_workspace_are_implicit_members() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            &format!("{PKG}[workspace]\n[dependencies]\nservice = {{ path = \"service\" }}\n"),
+        );
+        write(
+            &d,
+            "service/Cargo.toml",
+            &format!("{PKG}[dependencies]\nshared = {{ path = \"../shared\" }}\naxum = \"0.8\"\n"),
+        );
+        write(&d, "shared/Cargo.toml", PKG);
+        let p = Project::load(d.path(), None).unwrap();
+        let mut dirs: Vec<String> = p
+            .members
+            .iter()
+            .map(|m| m.dir.display().to_string())
+            .collect();
+        dirs.sort();
+        assert_eq!(dirs, ["service", "shared"]);
+        assert_eq!(
+            p.project_type,
+            ProjectType::WebApi,
+            "member dependencies count for detection"
+        );
+    }
+
+    #[test]
+    fn implicit_members_skip_outside_excluded_duplicate_and_non_workspace() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            &format!(
+                "{PKG}[workspace]\nmembers = [\"a\"]\nexclude = [\"skip\"]\n[dependencies]\na = {{ path = \"a\" }}\nskip = {{ path = \"skip\" }}\nout = {{ path = \"../outside\" }}\nme = {{ path = \".\" }}\n"
+            ),
+        );
+        write(&d, "a/Cargo.toml", PKG);
+        write(&d, "skip/Cargo.toml", PKG);
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(
+            p.members.len(),
+            1,
+            "{:?}",
+            p.members.iter().map(|m| &m.dir).collect::<Vec<_>>()
+        );
+
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            &format!("{PKG}[dependencies]\nservice = {{ path = \"service\" }}\n"),
+        );
+        write(&d, "service/Cargo.toml", PKG);
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(
+            p.members.len(),
+            0,
+            "no [workspace] table, so no implicit members"
+        );
     }
 }

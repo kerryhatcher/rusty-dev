@@ -78,8 +78,7 @@ fn project_contains(p: &Project, needle: &str) -> bool {
                     return true;
                 }
             } else if kind.is_file()
-                && path.metadata().is_ok_and(|m| m.len() < 1_000_000)
-                && std::fs::read_to_string(&path).is_ok_and(|t| t.contains(needle))
+                && crate::project::read_small_text(&path).is_some_and(|t| t.contains(needle))
             {
                 return true;
             }
@@ -197,7 +196,8 @@ fn no_std(p: &Project) -> Outcome {
     let found = p.all_manifests().into_iter().any(|(path, _)| {
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
         ["src/main.rs", "src/lib.rs"].iter().any(|f| {
-            std::fs::read_to_string(p.root.join(&dir).join(f)).is_ok_and(|t| declares_no_std(&t))
+            crate::project::read_small_text(&p.root.join(&dir).join(f))
+                .is_some_and(|t| declares_no_std(&t))
         })
     });
     check(
@@ -448,5 +448,26 @@ mod tests {
         });
         assert!(!contains);
         assert!(!tests);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn no_std_does_not_read_devices_through_symlinks() {
+        let (d, _p) = project(&[("src/lib.rs", "")]);
+        std::fs::remove_file(d.path().join("src/lib.rs")).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", d.path().join("src/main.rs")).unwrap();
+        let root = d.path().to_path_buf();
+        let failed = crate::testutil::within(10, move || {
+            let p = Project::load(&root, None).unwrap();
+            matches!(no_std(&p), Outcome::Fail { .. })
+        });
+        assert!(failed);
+    }
+
+    #[test]
+    fn no_std_ignores_oversized_sources() {
+        let big = format!("#![no_std]\n{}", "// pad\n".repeat(200_000));
+        let (_d, p) = project(&[("src/lib.rs", &big)]);
+        assert!(matches!(no_std(&p), Outcome::Fail { .. }));
     }
 }

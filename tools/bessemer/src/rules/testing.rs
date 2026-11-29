@@ -47,8 +47,8 @@ pub(crate) fn rs_has_tests(dir: &Path, depth: u32) -> bool {
             }
         } else if kind.is_file()
             && path.extension().is_some_and(|x| x == "rs")
-            && std::fs::read_to_string(&path)
-                .is_ok_and(|t| t.contains("#[test]") || t.contains("#[cfg(test)]"))
+            && crate::project::read_small_text(&path)
+                .is_some_and(|t| t.contains("#[test]") || t.contains("#[cfg(test)]"))
         {
             return true;
         }

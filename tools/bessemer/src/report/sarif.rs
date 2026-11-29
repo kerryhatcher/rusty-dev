@@ -13,6 +13,21 @@ fn level(s: Severity) -> &'static str {
     }
 }
 
+/// Turn a relative file path into a URI reference: forward slashes, with every byte that is
+/// not unreserved (letters, digits, `-`, `.`, `_`, `~`) or `/` percent-encoded.
+fn uri_path(path: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(path.len());
+    for b in path.replace('\\', "/").bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
 /// Render failed findings as SARIF 2.1.0.
 #[must_use]
 pub fn render(report: &Report) -> String {
@@ -37,7 +52,7 @@ pub fn render(report: &Report) -> String {
         .map(|f| {
             let uri = f.path.as_ref().map_or_else(
                 || "Cargo.toml".to_string(),
-                |p| p.to_string_lossy().replace('\\', "/"),
+                |p| uri_path(&p.to_string_lossy()),
             );
             let mut physical = json!({ "artifactLocation": { "uri": uri } });
             if let Some(line) = f.line {
