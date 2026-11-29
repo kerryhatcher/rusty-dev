@@ -1,6 +1,9 @@
 //! Check a Rust project against the rusty-dev guides.
 
+pub mod config;
+pub mod engine;
 pub mod project;
+pub mod report;
 pub mod rule;
 
 use std::ffi::OsString;
