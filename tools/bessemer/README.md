@@ -1,53 +1,301 @@
-# bessemer
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/header.svg">
+    <img src="assets/header-light.svg" alt="bessemer: how close is your Rust project to steel?" width="100%">
+  </picture>
+</p>
 
-`bessemer` checks a Rust project against the
-[rusty-dev](https://github.com/kerryhatcher/rusty-dev) guides. It reads project files only. It does not
-run `cargo` or any other tool, and it does not use the network. Two runs on
-the same files give the same result.
+<p align="center">
+  <a href="https://github.com/kerryhatcher/rusty-dev/actions/workflows/bessemer.yml"><img src="https://github.com/kerryhatcher/rusty-dev/actions/workflows/bessemer.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://crates.io/crates/bessemer"><img src="https://img.shields.io/crates/v/bessemer.svg?color=F97316" alt="Version on crates.io"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-F97316.svg" alt="License: MIT"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.85%2B-F97316.svg" alt="Minimum supported Rust version: 1.85"></a>
+  <a href="https://sonarcloud.io/summary/overall?id=kerryhatcher_bessemer"><img src="https://sonarcloud.io/api/project_badges/measure?project=kerryhatcher_bessemer&metric=alert_status" alt="SonarCloud quality gate"></a>
+</p>
 
-It answers two questions: how mature is the project, and what must change to
-reach the next level?
+**bessemer** is a fast, offline command-line tool that scores a Rust project
+against production best practices, then tells you exactly what to fix to reach
+the next maturity level. It prints a readable report for people and JSON or
+SARIF for CI and AI agents.
 
-## Maturity levels
+```text
+$ bessemer tests/fixtures/good-l3 --target-level 3
+bessemer  tests/fixtures/good-l3  (type: library)
+Level reached: 3 of 3   Target: 3   Gate: PASSED
 
-| Level | Name | Meaning |
-|-------|------|---------|
-| L1 | Baseline | A safe, linted, tested crate with a `justfile`, license, and security policy |
-| L2 | Hardened | Locked supply chain, pinned CI actions, MSRV job, `cargo-deny`, Dependabot cooldown |
-| L3 | Enterprise | `cargo-vet`, Trusted Publishing, SBOM, provenance, `CODEOWNERS`, dual license |
+  L1 Baseline    ██████████  11/11  100%
+  L2 Hardened    ██████████  14/14  100%
+  L3 Enterprise  ██████████  10/10  100%
 
-The tool reaches level N when every rule of levels 1 to N passes.
-Rules for one project type (CLI/TUI, GUI, WASM UI, web API, embedded) run only
-for that type. The tool detects the type from the dependencies.
+Summary: 35 passed, 0 failed (0 error, 0 warn, 0 info), 3 skipped, 0 exempt
+```
 
-## Install and run
+```text
+$ bessemer tests/fixtures/bad-l0 --target-level 2
+bessemer  tests/fixtures/bad-l0  (type: library)
+Level reached: 0 of 3   Target: 2   Gate: FAILED
+
+  L1 Baseline    ░░░░░░░░░░  0/11  0%
+  L2 Hardened    ░░░░░░░░░░  0/10  0%
+  L3 Enterprise  ░░░░░░░░░░  0/10  0%
+
+L1 Baseline
+  ✗ error cargo/edition-2024
+      Cargo.toml: edition is 2021
+      fix:   Set `edition = "2024"` in [package].
+      guide: https://github.com/kerryhatcher/rusty-dev/blob/main/scaffolding.md
+  ...
+```
+
+<sub>Real output from the two fixture projects in this repository. Both
+reports are shortened: the first drops the list of skipped rules, and the
+second shows one of its findings.</sub>
+
+## ✨ Features
+
+- **📏 One honest number** — three maturity levels (Baseline, Hardened,
+  Enterprise) from 48 rules, with a score for each level.
+- **🔌 Offline and repeatable** — reads files only. It never runs `cargo` or
+  any other program, and it never uses the network. The same files give the
+  same report.
+- **🧭 Every finding says what to do** — each failed rule gives a short fix
+  and a link to the guide that explains it.
+- **🤖 Made for CI and agents** — JSON with a stable schema, SARIF for GitHub
+  code scanning, Markdown for pull requests, and exit codes you can gate on.
+- **🎚️ You choose the bar** — enforce level 1, 2, or 3. Turn rules off, change
+  their severity, or exempt a rule with a written reason.
+- **🧩 Knows your project type** — CLI, GUI, WebAssembly, web API, and embedded
+  projects get extra rules. Other projects do not see them.
+- **🛡️ Safe on hostile projects** — files have a size limit, symlinks are not
+  followed, and devices and pipes are skipped.
+- **🖥️ Runs everywhere** — tested on Linux, macOS, and Windows, on stable Rust
+  and on the minimum supported version (1.85).
+
+## 🚀 Quick Start
+
+```bash
+cargo install bessemer --locked    # install
+cd your-rust-project
+bessemer                           # see your level and what to fix
+bessemer --target-level 2          # fail with exit code 1 below level 2
+```
+
+Save the report as files for CI or for an agent:
+
+```bash
+bessemer -o bessemer.json -o bessemer.md
+```
+
+## 📑 Table of Contents
+
+- [Why bessemer?](#-why-bessemer)
+- [Installation](#-installation)
+- [Usage](#-usage)
+- [Maturity levels and rules](#-maturity-levels-and-rules)
+- [Reference](#-reference)
+- [Limits](#-limits)
+- [Support](#-support)
+- [Contributing](#-contributing)
+- [Security](#-security)
+- [License](#-license)
+- [Acknowledgements](#-acknowledgements)
+
+## 💡 Why bessemer?
+
+In 1856, Henry Bessemer patented a way to make steel cheaply: blow air through
+molten iron and burn off what makes it weak. A raw crate has the same problem.
+It compiles and passes its tests, but it can have loose dependencies, CI
+actions that anyone can change, no security policy, and no way to prove what
+it shipped.
+
+The [rusty-dev guides](https://github.com/kerryhatcher/rusty-dev) describe how
+to set up a production Rust project. **bessemer turns those guides into a
+check** that you can run in seconds, on your laptop or in CI:
+
+- You want to know how mature a project is, without reading 15 guides.
+- You want CI to stop a regression, at the level that your team chose.
+- You want an AI agent to find gaps and fix them, with no tokens spent on
+  discovery.
+
+## 📦 Installation
 
 ```bash
 cargo install bessemer --locked
-bessemer                    # check the current directory
-bessemer path/to/project --target-level 2
-bessemer --list-rules       # show all rules
-bessemer --explain ci/actions-pinned
 ```
 
-## Output
+<details>
+<summary>Build from source</summary>
+
+```bash
+git clone https://github.com/kerryhatcher/rusty-dev
+cd rusty-dev/tools/bessemer
+cargo install --path . --locked
+```
+
+You need Rust 1.85 or later.
+
+</details>
+
+Check the install with `bessemer --version`.
+
+## 🧰 Usage
+
+### See what to fix
+
+```bash
+bessemer                       # check the current directory
+bessemer path/to/project       # check another project
+bessemer --explain ci/actions-pinned
+bessemer --list-rules
+```
+
+### Gate CI at the level you choose
+
+Set `target-level` in `bessemer.toml` (see below) so that one file holds the
+level for everyone. Do not pass `--target-level` in CI: a command-line value
+replaces the file.
+
+```yaml
+# .github/workflows/maturity.yml
+name: Maturity
+
+on:
+  pull_request:
+  merge_group:   # a required check must also run for the merge queue
+
+# Read-only by default. Only the job below gets more.
+permissions:
+  contents: read
+
+jobs:
+  bessemer:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read            # needed to upload SARIF in a private repository
+      security-events: write   # upload SARIF; code scanning must be enabled
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - run: cargo install bessemer --locked
+      - run: bessemer --format sarif -o bessemer.sarif -o bessemer.md
+      - uses: github/codeql-action/upload-sarif@<full commit SHA>
+        if: always() && github.event_name != 'merge_group'   # the pull request run already uploaded it
+        with:
+          sarif_file: bessemer.sarif
+      - uses: actions/upload-artifact@<full commit SHA>
+        if: always()
+        with:
+          name: bessemer-report
+          path: bessemer.md
+```
+
+The job checks out the repository first, because `bessemer` reads the files
+in the working folder. Run it from the repository root. SARIF paths are
+relative to the folder that you check, and code scanning reads them from the
+repository root. The upload fails if code scanning is not enabled for the
+repository. Keep `permissions: contents: read` at the top of the workflow:
+the `ci/permissions-read` rule reads only the top-level permissions.
+Replace each `<full commit SHA>` with the full commit SHA of the release that
+you choose. The `ci/actions-pinned` rule fails on a tag.
+
+### Give the findings to an AI agent
+
+```bash
+bessemer --format json \
+  | jq '.findings[] | select(.status == "fail")
+        | {id, severity, fix, path, line, guide_url}'
+```
+
+Each failed finding has the rule ID, a fix, a location, and a link to the
+guide. No guessing is needed.
+
+### Tune it with a config file
+
+Create `bessemer.toml` in the project root. The
+[example file](bessemer.example.toml) shows every option.
+
+```toml
+target-level = 2          # enforce Baseline and Hardened
+fail-on = "error"         # exit code 1 only for errors
+
+[rules]
+"ci/msrv-job" = "warn"
+"supply-chain/vet" = "off"
+
+[exempt]
+"governance/codeowners" = "Solo maintainer"   # a reason is required
+```
+
+By default, a rule at or below `target-level` has severity `error`, and a rule
+above it has severity `info`: it shows in the report but does not fail the
+check. A `[rules]` entry replaces that default in either direction. In the
+example, a failing `ci/msrv-job` is a warning, so it does not fail the check
+while `fail-on` is `"error"`.
+
+## 📊 Maturity levels and rules
+
+The tool reaches level N when every rule of levels 1 to N passes.
+
+| Level | Name | What it means | Example rules |
+|-------|------|---------------|---------------|
+| L1 | Baseline | A safe, linted, tested crate with a `justfile`, a license, and a security policy | [edition 2024 and lints](https://github.com/kerryhatcher/rusty-dev/blob/main/scaffolding.md), `rust-version` ([MSRV](https://github.com/kerryhatcher/rusty-dev/blob/main/msrv.md)), [`SECURITY.md`](https://github.com/kerryhatcher/rusty-dev/blob/main/security-policy.md) |
+| L2 | Hardened | A locked supply chain, pinned CI, and an MSRV job | [`cargo-deny`](https://github.com/kerryhatcher/rusty-dev/blob/main/supply-chain.md), actions pinned to a commit SHA ([CI/CD](https://github.com/kerryhatcher/rusty-dev/blob/main/ci-cd.md)), [Dependabot cooldown](https://github.com/kerryhatcher/rusty-dev/blob/main/dependencies.md) |
+| L3 | Enterprise | Provable releases and clear ownership | `cargo-vet`, [Trusted Publishing, SBOM, and provenance](https://github.com/kerryhatcher/rusty-dev/blob/main/releases.md), [`CODEOWNERS`](https://github.com/kerryhatcher/rusty-dev/blob/main/governance.md) |
+
+<details>
+<summary>All 48 rules by area</summary>
+
+| Area | Rules | Checks |
+|------|-------|--------|
+| `cargo` | 8 | Edition, MSRV, metadata, lints, workspace lints, resolver, dual license |
+| `toolchain` | 2 | Pinned toolchain, committed lockfile |
+| `ci` | 10 | Pull request workflow, `--locked`, pinned actions, read-only permissions, merge queue, MSRV job, PR title check |
+| `supply-chain` | 5 | `deny.toml`, minimum publish age, Dependabot, audit in CI, `cargo-vet` |
+| `governance` | 4 | `SECURITY.md`, license files, `CODEOWNERS` |
+| `release` | 4 | release-plz, Trusted Publishing, provenance, SBOM |
+| `testing` | 2 | Tests exist, `cargo-nextest` |
+| `local-dev` | 3 | `justfile`, `.gitignore`, `AGENTS.md` |
+| `cli`, `gui`, `wasm`, `web-api`, `embedded` | 10 | Rules for one project type only |
+
+Run `bessemer --list-rules` for the IDs and `bessemer --explain <id>` for one
+rule.
+
+</details>
+
+## 📚 Reference
+
+### Options
 
 | Option | Effect |
 |--------|--------|
+| `PATH` | Project to check. Default: the current directory. |
+| `--config FILE` | Config file. Default: `bessemer.toml` in the project. |
+| `--target-level N` | Level to enforce (1 to 3). Overrides the config file. |
+| `--fail-on error\|warn\|never` | When the exit code is 1. Overrides the config file. |
+| `--project-type TYPE` | `library`, `cli-tui`, `gui`, `wasm-ui`, `web-api`, or `embedded`. Default: detect. |
 | `--format human\|json\|sarif\|markdown` | Format of the report on stdout. Default: `human`. |
-| `-o, --output FILE` | Also write a report to a file. Repeat the option for more files. |
-| `--format-file FORMAT` | Format for all `--output` files. Default: from the extension (`.json`, `.sarif`, `.md`; other = plain text). |
-| `--color auto\|always\|never`, `--no-color` | Colour for the human format. `auto` uses colour only on a terminal when `NO_COLOR` is not set. |
+| `-o, --output FILE` | Also write a report to a file. Repeat for more files. |
+| `--format-file FORMAT` | Format for all `--output` files. Default: from the extension. |
+| `--color auto\|always\|never`, `--no-color` | Colour for the human format. |
+| `--list-rules`, `--explain ID` | Show the rules, or one rule, and exit. |
 
-Example for a CI job: print a readable report and keep both files.
+Report files never contain colour codes. The tool creates parent folders.
 
-```bash
-bessemer --target-level 2 -o bessemer.json -o bessemer.md
-```
+### Exit codes
 
-Files never contain colour codes. Parent directories are created.
+| Code | Meaning |
+|------|---------|
+| 0 | The check passes |
+| 1 | The gate fails |
+| 2 | Tool error: bad path, bad config, or bad arguments |
 
-### JSON schema (version 1)
+<details>
+<summary>JSON schema (version 1)</summary>
 
 ```json
 {
@@ -70,65 +318,63 @@ Files never contain colour codes. Parent directories are created.
       "line": 12
     }
   ],
-  "summary": { "passed": 30, "failed": 3, "skipped": 2, "exempt": 0, "errors": 2, "warnings": 1, "infos": 0 }
+  "summary": { "passed": 30, "failed": 3, "skipped": 2, "exempt": 0,
+               "errors": 2, "warnings": 1, "infos": 0 }
 }
 ```
 
 `status` is `pass`, `fail`, `skipped`, or `exempt`. `severity` is `error`,
-`warn`, or `info`. `path` and `line` can be `null`. AI agents can read
-`findings` where `status` is `fail`, and use `fix` and `guide_url` to act.
+`warn`, or `info`. `path` and `line` can be `null`.
 
-## Configuration
+</details>
 
-Create `bessemer.toml` in the project root (see
-[`bessemer.example.toml`](bessemer.example.toml)), or use `--config FILE`.
-Command-line options override the file.
+## 🚧 Limits
 
-- `target-level` (1 to 3, default 1): the level to enforce.
-- `fail-on` (`error`, `warn`, or `never`, default `error`): which failures give exit code 1.
-- `[rules]`: set a rule to `off`, `info`, `warn`, or `error`.
-- `[exempt]`: exempt a rule. The reason is required. Exempt rules do not count in scores.
+- The tool checks the files in the folder that you give it. For a crate in a
+  subfolder of a larger repository, run it on the repository root. Otherwise,
+  repository-level files (CI, `SECURITY.md`, `LICENSE`) are reported as
+  missing.
+- It cannot see GitHub settings, such as branch rules or private vulnerability
+  reporting. These checks are not in the rule list.
+- Keyword checks, such as "a workflow mentions `sbom`", show that a control is
+  present. They do not show that it works.
 
-A rule at or below `target-level` has severity `error` unless you change it.
-A rule above `target-level` has severity `info`: it shows in the report but
-does not fail the check.
+## 💬 Support
 
-## Exit codes
+- **Questions and bugs:** open an
+  [issue](https://github.com/kerryhatcher/rusty-dev/issues) and say that it is
+  about `bessemer`. Include `bessemer --version`, your operating system, and the
+  command that you ran.
+- **A rule is wrong for your project:** open an issue with the rule ID, or
+  [exempt or tune the rule](#tune-it-with-a-config-file) in `bessemer.toml`.
+- **A security problem:** do not use an issue. See [SECURITY.md](SECURITY.md).
 
-| Code | Meaning |
-|------|---------|
-| 0 | The check passes |
-| 1 | The gate fails |
-| 2 | Tool error: bad path, bad config, or bad arguments |
+## 🤝 Contributing
 
-## Use in GitHub Actions
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to
+build the tool, run the checks, add a rule, and send a pull request. Please
+read the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-SARIF file paths are relative to the directory that you check. Code scanning
-resolves them from the repository root. Run `bessemer` from the repository root
-when you upload SARIF, or the annotations can point to the wrong file.
+## 🔒 Security
 
-```yaml
-- run: cargo install bessemer --locked
-- run: bessemer --target-level 2 --format sarif -o bessemer.sarif -o bessemer.md
-- uses: github/codeql-action/upload-sarif@<full commit SHA>
-  if: always()
-  with:
-    sarif_file: bessemer.sarif
-```
+The tool reads files from projects that you do not control, so security
+reports are important. Do not open a public issue. Follow
+[SECURITY.md](SECURITY.md).
 
-## Limits
+## 📄 License
 
-- The tool checks files in the directory you give it. For a crate in a
-  subdirectory of a larger repository, run it on the repository root, or
-  repository-level files (CI, `SECURITY.md`, `LICENSE`) are reported as missing.
-- It cannot see GitHub settings (branch rules, private vulnerability reporting).
-  These checks are not in the catalogue.
-- Keyword checks (for example "a workflow mentions `sbom`") show that a control
-  is present. They do not show that it works.
+[MIT](LICENSE)
 
-## Add a rule
+## 🙏 Acknowledgements
 
-1. Add a function `fn my_rule(p: &Project) -> Outcome` to the module for its area in `src/rules/`.
-2. Register it in that module's `rules()` with an ID (`area/name`), a tier, and the guide file.
-3. Write a test for a passing and a failing project.
-4. Run `cargo test --locked` and `cargo clippy --all-targets --locked -- -D warnings`.
+- The [rusty-dev guides](https://github.com/kerryhatcher/rusty-dev) that every
+  rule comes from.
+- [Henry Bessemer](https://en.wikipedia.org/wiki/Henry_Bessemer), for the
+  name.
+- The crates that do the hard parts: [clap](https://crates.io/crates/clap),
+  [serde](https://crates.io/crates/serde),
+  [toml](https://crates.io/crates/toml),
+  [serde_yaml_ng](https://crates.io/crates/serde_yaml_ng),
+  [owo-colors](https://crates.io/crates/owo-colors),
+  [insta](https://crates.io/crates/insta), and
+  [assert_cmd](https://crates.io/crates/assert_cmd).

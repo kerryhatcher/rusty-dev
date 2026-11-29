@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-labelledby="t d">
+  <title id="t">bessemer</title>
+  <desc id="d">bessemer: how close is your Rust project to steel? Three rising bars labeled L1, L2, and L3 show the maturity levels.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1C1917"/>
+      <stop offset="1" stop-color="#292524"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.8" cy="1.05" r="0.7">
+      <stop offset="0" stop-color="#F97316" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#F97316" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="steel" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#F97316"/>
+      <stop offset="1" stop-color="#FBBF24"/>
+    </linearGradient>
+    <linearGradient id="rule" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F97316"/>
+      <stop offset="1" stop-color="#FBBF24"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#FFF7ED" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="300" rx="16" fill="url(#bg)"/>
+  <rect width="1200" height="300" rx="16" fill="url(#grid)"/>
+  <rect width="1200" height="300" rx="16" fill="url(#glow)"/>
+
+  <!-- Three tiers: L1 Baseline, L2 Hardened, L3 Enterprise -->
+  <g>
+    <rect x="850" y="180" width="78" height="76" rx="8" fill="url(#steel)"/>
+    <rect x="948" y="120" width="78" height="136" rx="8" fill="url(#steel)"/>
+    <rect x="1046" y="56" width="78" height="200" rx="8" fill="url(#steel)"/>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="26" font-weight="700" fill="#1C1917" text-anchor="middle">
+      <text x="889" y="240">L1</text>
+      <text x="987" y="240">L2</text>
+      <text x="1085" y="240">L3</text>
+    </g>
+  </g>
+
+  <!-- Sparks -->
+  <g fill="#FBBF24">
+    <circle cx="1100" cy="34" r="4"/>
+    <circle cx="1068" cy="22" r="2.6" fill="#FDBA74"/>
+    <circle cx="1138" cy="48" r="2.4" fill-opacity="0.8"/>
+    <circle cx="1010" cy="92" r="3.2"/>
+    <circle cx="970" cy="76" r="2" fill="#FDBA74"/>
+    <circle cx="912" cy="150" r="2.8" fill-opacity="0.85"/>
+    <circle cx="1030" cy="40" r="1.8" fill="#FDBA74" fill-opacity="0.8"/>
+  </g>
+
+  <!-- Title -->
+  <text x="72" y="150" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="92" font-weight="800" fill="#FFF7ED">bessemer</text>
+  <rect x="76" y="172" width="150" height="6" rx="3" fill="url(#rule)"/>
+  <text x="72" y="222" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="30" font-weight="600" fill="#FBBF24">How close is your Rust project to steel?</text>
+  <text x="72" y="258" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="21" fill="#A8A29E">An offline maturity check for Rust projects. Terminal, JSON, and SARIF reports.</text>
+</svg>

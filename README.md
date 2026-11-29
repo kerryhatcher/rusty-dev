@@ -44,6 +44,14 @@ a Rust project against these guides. It gives a maturity level (L1 to L3), a
 terminal report, and JSON, SARIF, and Markdown reports for CI and AI agents.
 A `bessemer.toml` file sets the level that CI must enforce.
 
+```bash
+cargo install bessemer --locked
+bessemer --target-level 2
+```
+
+The [`rust-dev` skill](skills/rust-dev/SKILL.md) tells coding agents how to
+install and use it.
+
 ## Agent skills
 
 You can install these guides as [skills.sh](https://skills.sh/) agent skills:
