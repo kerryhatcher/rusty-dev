@@ -352,7 +352,13 @@ fn descendant_dirs(
 /// levels. Symlinked directories are not followed. Directories that cannot be read go to `errors`.
 fn expand_member(root: &Path, pattern: &str, errors: &mut Vec<(PathBuf, String)>) -> Vec<PathBuf> {
     let mut current = vec![PathBuf::new()];
-    for seg in pattern.split('/').filter(|s| !s.is_empty() && *s != ".") {
+    let mut segments: Vec<&str> = pattern
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .collect();
+    // `**/**` matches the same directories as `**`.
+    segments.dedup_by(|a, b| *a == "**" && *b == "**");
+    for seg in segments {
         let mut next = Vec::new();
         for base in &current {
             if seg == "**" {
@@ -366,6 +372,9 @@ fn expand_member(root: &Path, pattern: &str, errors: &mut Vec<(PathBuf, String)>
                 next.push(base.join(seg));
             }
         }
+        // Several bases can lead to the same directory. Keep each one once.
+        next.sort();
+        next.dedup();
         current = next;
     }
     current
@@ -1361,5 +1370,33 @@ mod tests {
         let t = target_files(&p);
         assert_eq!(t.bins.len(), 0);
         assert_eq!(t.tests.len(), 0);
+    }
+
+    #[test]
+    fn repeated_double_star_segments_do_not_multiply_work() {
+        let d = TempDir::new().unwrap();
+        let chain: String = (0..20)
+            .map(|i| ["d", i.to_string().as_str(), "/"].concat())
+            .collect();
+        let pattern = format!("{}app", "**/".repeat(8));
+        write(
+            &d,
+            "Cargo.toml",
+            &format!("[workspace]\nmembers = [\"{pattern}\"]\n"),
+        );
+        write(&d, &format!("{chain}app/Cargo.toml"), PKG);
+        write(&d, "app/Cargo.toml", PKG);
+        let root = d.path().to_path_buf();
+        let dirs = crate::testutil::within(10, move || {
+            let p = Project::load(&root, None).unwrap();
+            let mut dirs: Vec<String> = p
+                .members
+                .iter()
+                .map(|m| m.dir.to_string_lossy().replace('\\', "/"))
+                .collect();
+            dirs.sort();
+            dirs
+        });
+        assert_eq!(dirs, ["app".to_string(), format!("{chain}app")]);
     }
 }
