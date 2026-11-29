@@ -496,13 +496,12 @@ mod tests {
         write(&d, "crates/foo-a/Cargo.toml", PKG);
         write(&d, "crates/bar/Cargo.toml", PKG);
         let p = Project::load(d.path(), None).unwrap();
-        let mut dirs: Vec<String> = p
-            .members
-            .iter()
-            .map(|m| m.dir.display().to_string())
-            .collect();
+        let mut dirs: Vec<PathBuf> = p.members.iter().map(|m| m.dir.clone()).collect();
         dirs.sort();
-        assert_eq!(dirs, ["crates/foo-a", "x"]);
+        assert_eq!(
+            dirs,
+            [PathBuf::from("crates").join("foo-a"), PathBuf::from("x")]
+        );
     }
 
     #[test]
