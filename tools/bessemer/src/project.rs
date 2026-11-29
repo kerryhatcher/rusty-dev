@@ -229,54 +229,83 @@ fn wildcard_match(pattern: &str, name: &str) -> bool {
     go(&p, &n)
 }
 
+/// Child directories of `base` (not following symlinks), sorted. Problems with the directory
+/// or its entries go to `errors`. A directory that does not exist is not an error.
+fn child_dirs(root: &Path, base: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<PathBuf> {
+    let rd = match fs::read_dir(root.join(base)) {
+        Ok(rd) => rd,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                errors.push((base.to_path_buf(), format!("cannot read directory: {e}")));
+            }
+            return Vec::new();
+        }
+    };
+    let mut dirs = Vec::new();
+    for entry in rd {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(e) => {
+                errors.push((
+                    base.to_path_buf(),
+                    format!("cannot read directory entry: {e}"),
+                ));
+                continue;
+            }
+        };
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => dirs.push(base.join(entry.file_name())),
+            Ok(_) => {}
+            Err(e) => errors.push((
+                base.join(entry.file_name()),
+                format!("cannot read file type: {e}"),
+            )),
+        }
+    }
+    dirs.sort();
+    dirs
+}
+
 /// All directories below `base` (not following symlinks), including `base`. Depth is limited.
-fn descendant_dirs(root: &Path, base: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+fn descendant_dirs(
+    root: &Path,
+    base: &Path,
+    depth: u32,
+    out: &mut Vec<PathBuf>,
+    errors: &mut Vec<(PathBuf, String)>,
+) {
     out.push(base.to_path_buf());
     if depth == 0 {
         return;
     }
-    let Ok(rd) = fs::read_dir(root.join(base)) else {
-        return;
-    };
-    let mut subdirs: Vec<PathBuf> = rd
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .filter(|e| {
-            !matches!(
-                e.file_name().to_string_lossy().as_ref(),
+    for dir in child_dirs(root, base, errors) {
+        let skip = dir.file_name().is_some_and(|n| {
+            matches!(
+                n.to_string_lossy().as_ref(),
                 "target" | ".git" | "node_modules"
             )
-        })
-        .map(|e| base.join(e.file_name()))
-        .collect();
-    subdirs.sort();
-    for d in subdirs {
-        descendant_dirs(root, &d, depth - 1, out);
+        });
+        if !skip {
+            descendant_dirs(root, &dir, depth - 1, out, errors);
+        }
     }
 }
 
 /// Expand a workspace member pattern to directories (relative to `root`).
-/// `*` and `?` match inside one path segment. `**` matches zero or more directory levels.
-/// Symlinked directories are not followed.
-fn expand_member(root: &Path, pattern: &str) -> Vec<PathBuf> {
+/// `*`, `?`, and `[...]` match inside one path segment. `**` matches zero or more directory
+/// levels. Symlinked directories are not followed. Directories that cannot be read go to `errors`.
+fn expand_member(root: &Path, pattern: &str, errors: &mut Vec<(PathBuf, String)>) -> Vec<PathBuf> {
     let mut current = vec![PathBuf::new()];
     for seg in pattern.split('/').filter(|s| !s.is_empty() && *s != ".") {
         let mut next = Vec::new();
         for base in &current {
             if seg == "**" {
-                descendant_dirs(root, base, 64, &mut next);
+                descendant_dirs(root, base, 64, &mut next, errors);
             } else if seg.contains(['*', '?', '[']) {
-                let Ok(rd) = fs::read_dir(root.join(base)) else {
-                    continue;
-                };
-                let mut found: Vec<PathBuf> = rd
-                    .filter_map(Result::ok)
-                    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-                    .filter(|e| wildcard_match(seg, &e.file_name().to_string_lossy()))
-                    .map(|e| base.join(e.file_name()))
-                    .collect();
-                found.sort();
-                next.extend(found);
+                next.extend(child_dirs(root, base, errors).into_iter().filter(|d| {
+                    d.file_name()
+                        .is_some_and(|n| wildcard_match(seg, &n.to_string_lossy()))
+                }));
             } else {
                 next.push(base.join(seg));
             }
@@ -356,12 +385,12 @@ fn load_members(
     };
     let excluded: Vec<PathBuf> = strings("exclude")
         .iter()
-        .flat_map(|e| expand_member(root, e))
+        .flat_map(|e| expand_member(root, e, &mut Vec::new()))
         .collect();
     let mut dirs: Vec<PathBuf> = Vec::new();
     for entry in strings("members") {
         let has_wildcard = entry.contains(['*', '?', '[']);
-        let found = expand_member(root, &entry);
+        let found = expand_member(root, &entry, errors);
         if found.is_empty() && !has_wildcard {
             continue; // "." names the root package.
         }
@@ -1045,5 +1074,43 @@ mod tests {
             .collect();
         dirs.sort();
         assert_eq!(dirs, ["a", "tools/helper"]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn unreadable_directories_during_glob_expansion_are_reported() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"crates/**/app\", \"ok/*\"]\n",
+        );
+        write(&d, "crates/team/app/Cargo.toml", PKG);
+        write(&d, "crates/open/app/Cargo.toml", PKG);
+        write(&d, "ok/one/Cargo.toml", PKG);
+        let locked = d.path().join("crates/team");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let readable_anyway = fs::read_dir(&locked).is_ok(); // For example when the tests run as root.
+        let p = Project::load(d.path(), None).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        if readable_anyway {
+            return;
+        }
+        let dirs: Vec<String> = p
+            .members
+            .iter()
+            .map(|m| m.dir.to_string_lossy().replace('\\', "/"))
+            .collect();
+        assert!(dirs.contains(&"crates/open/app".to_string()), "{dirs:?}");
+        assert!(dirs.contains(&"ok/one".to_string()), "{dirs:?}");
+        assert!(
+            p.parse_errors
+                .iter()
+                .any(|(path, e)| path.to_string_lossy().contains("crates")
+                    && e.contains("cannot read directory")),
+            "{:?}",
+            p.parse_errors
+        );
     }
 }
