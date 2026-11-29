@@ -1,0 +1,19 @@
+name: Release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+      - uses: release-plz/action@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v0
+      - run: cargo cyclonedx
+      - uses: actions/attest-build-provenance@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v4

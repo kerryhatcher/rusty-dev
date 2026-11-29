@@ -126,7 +126,7 @@ impl Outcome {
 }
 
 /// Kind of project, used to choose type-specific rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProjectType {
     /// A library or an unknown project type.

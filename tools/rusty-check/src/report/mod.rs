@@ -86,7 +86,7 @@ pub struct Report {
 }
 
 /// Output format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Format {
     /// Terminal report, with colour when enabled.
     Human,

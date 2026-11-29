@@ -15,18 +15,22 @@ use crate::rule::Rule;
 /// Every rule, in catalogue order.
 #[must_use]
 pub fn all() -> Vec<Box<dyn Rule>> {
-    let mut v: Vec<Box<dyn Rule>> = Vec::new();
-    v.extend(
-        cargo::rules()
-            .into_iter()
-            .map(|r| Box::new(r) as Box<dyn Rule>),
-    );
-    v.extend(
-        toolchain::rules()
-            .into_iter()
-            .map(|r| Box::new(r) as Box<dyn Rule>),
-    );
-    v
+    let groups = [
+        cargo::rules(),
+        toolchain::rules(),
+        ci::rules(),
+        supply_chain::rules(),
+        governance::rules(),
+        release::rules(),
+        testing::rules(),
+        local_dev::rules(),
+        app_types::rules(),
+    ];
+    groups
+        .into_iter()
+        .flatten()
+        .map(|r| Box::new(r) as Box<dyn Rule>)
+        .collect()
 }
 
 use toml::{Table, Value};
@@ -86,5 +90,41 @@ pub(crate) fn check(ok: bool, message: &str, fix: &str) -> Outcome {
         Outcome::Pass
     } else {
         Outcome::fail(message, fix)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalogue_has_every_area_and_unique_ids() {
+        let rules = all();
+        let ids: Vec<&str> = rules.iter().map(|r| r.id()).collect();
+        for prefix in [
+            "cargo/",
+            "toolchain/",
+            "ci/",
+            "supply-chain/",
+            "governance/",
+            "release/",
+            "testing/",
+            "local-dev/",
+            "cli/",
+            "gui/",
+            "wasm/",
+            "web-api/",
+            "embedded/",
+        ] {
+            assert!(
+                ids.iter().any(|i| i.starts_with(prefix)),
+                "no rule with prefix {prefix}"
+            );
+        }
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), ids.len(), "duplicate rule IDs");
+        assert!(ids.len() >= 45, "only {} rules", ids.len());
     }
 }

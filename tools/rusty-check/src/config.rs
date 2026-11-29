@@ -31,7 +31,7 @@ pub enum ConfigError {
 }
 
 /// When the gate fails.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum FailOn {
     /// Fail on failed rules with severity error.
