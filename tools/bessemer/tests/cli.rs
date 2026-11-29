@@ -345,3 +345,24 @@ fn list_rules_reports_failed_stdout_without_panic() {
     assert_eq!(out.status.code(), Some(2));
     assert!(!String::from_utf8_lossy(&out.stderr).contains("panicked at"));
 }
+
+#[test]
+#[cfg(unix)]
+fn non_utf8_project_path_with_json_exits_2() {
+    use std::os::unix::ffi::OsStrExt;
+    let d = TempDir::new().unwrap();
+    let dir = d.path().join(std::ffi::OsStr::from_bytes(b"proj-\xff"));
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname=\"x\"\nedition=\"2024\"\n",
+    )
+    .unwrap();
+    let a = cmd()
+        .arg(&dir)
+        .args(["--format", "json", "--fail-on", "never"])
+        .assert()
+        .code(2);
+    assert!(stderr(&a).contains("cannot serialize"), "{}", stderr(&a));
+    assert_eq!(stdout(&a), "");
+}

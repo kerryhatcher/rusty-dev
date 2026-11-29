@@ -19,14 +19,36 @@ pub enum LoadError {
 /// Largest text file the tool reads.
 pub(crate) const MAX_TEXT_BYTES: u64 = 1_000_000;
 
-/// Read a regular file (symlinks to regular files are allowed) as UTF-8 text.
-/// Returns `None` for devices, FIFOs, directories, files over [`MAX_TEXT_BYTES`], and non-UTF-8 data.
-pub(crate) fn read_small_text(path: &Path) -> Option<String> {
-    let meta = fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_TEXT_BYTES {
-        return None;
+/// Read a regular file (a symlink to a regular file is allowed) as UTF-8 text, with a size limit.
+///
+/// # Errors
+/// Returns a message for devices, FIFOs, directories, files larger than [`MAX_TEXT_BYTES`],
+/// and data that is not UTF-8.
+pub(crate) fn read_bounded(path: &Path) -> Result<String, String> {
+    use std::io::Read as _;
+    let too_big = || format!("file is larger than {MAX_TEXT_BYTES} bytes");
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("not a regular file".to_string());
     }
-    fs::read_to_string(path).ok()
+    if meta.len() > MAX_TEXT_BYTES {
+        return Err(too_big());
+    }
+    let mut text = String::new();
+    fs::File::open(path)
+        .map_err(|e| e.to_string())?
+        .take(MAX_TEXT_BYTES + 1)
+        .read_to_string(&mut text)
+        .map_err(|e| e.to_string())?;
+    if text.len() as u64 > MAX_TEXT_BYTES {
+        return Err(too_big());
+    }
+    Ok(text)
+}
+
+/// Like [`read_bounded`], but `None` on any problem.
+pub(crate) fn read_small_text(path: &Path) -> Option<String> {
+    read_bounded(path).ok()
 }
 
 /// A workspace member crate.
@@ -143,35 +165,62 @@ impl Project {
 
 fn read_toml(root: &Path, rel: &str, errors: &mut Vec<(PathBuf, String)>) -> Option<toml::Table> {
     let path = root.join(rel);
-    if !path.is_file() {
-        if path.exists() {
-            errors.push((PathBuf::from(rel), "not a regular file".to_string()));
-        }
+    if !path.exists() {
         return None;
     }
-    let text = match fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(e) => {
-            errors.push((PathBuf::from(rel), e.to_string()));
-            return None;
-        }
-    };
-    match text.parse::<toml::Table>() {
+    let result =
+        read_bounded(&path).and_then(|t| t.parse::<toml::Table>().map_err(|e| e.to_string()));
+    match result {
         Ok(t) => Some(t),
         Err(e) => {
-            errors.push((PathBuf::from(rel), e.to_string()));
+            errors.push((PathBuf::from(rel), e));
             None
         }
     }
 }
 
-/// Match `name` against a pattern with `*` and `?`.
+/// Match `name` against a glob pattern: `*`, `?`, and `[...]` classes (ranges and `!`/`^` negation).
 fn wildcard_match(pattern: &str, name: &str) -> bool {
+    fn class_end(p: &[char]) -> Option<usize> {
+        // `p[0]` is `[`. Return the index of the closing `]`.
+        let mut i = 1;
+        if matches!(p.get(i), Some('!' | '^')) {
+            i += 1;
+        }
+        if p.get(i) == Some(&']') {
+            i += 1; // A leading `]` is a literal member.
+        }
+        p[i..].iter().position(|&c| c == ']').map(|n| n + i)
+    }
+    fn in_class(class: &[char], c: char) -> bool {
+        let (negate, body) = match class.first() {
+            Some('!' | '^') => (true, &class[1..]),
+            _ => (false, class),
+        };
+        let mut hit = false;
+        let mut i = 0;
+        while i < body.len() {
+            if i + 2 < body.len() && body[i + 1] == '-' {
+                hit |= (body[i]..=body[i + 2]).contains(&c);
+                i += 3;
+            } else {
+                hit |= body[i] == c;
+                i += 1;
+            }
+        }
+        hit != negate
+    }
     fn go(p: &[char], n: &[char]) -> bool {
         match p.split_first() {
             None => n.is_empty(),
             Some(('*', rest)) => (0..=n.len()).any(|i| go(rest, &n[i..])),
             Some(('?', rest)) => !n.is_empty() && go(rest, &n[1..]),
+            Some(('[', _)) => match class_end(p) {
+                Some(end) => {
+                    !n.is_empty() && in_class(&p[1..end], n[0]) && go(&p[end + 1..], &n[1..])
+                }
+                None => n.first() == Some(&'[') && go(&p[1..], &n[1..]),
+            },
             Some((c, rest)) => n.first() == Some(c) && go(rest, &n[1..]),
         }
     }
@@ -215,8 +264,8 @@ fn expand_member(root: &Path, pattern: &str) -> Vec<PathBuf> {
         let mut next = Vec::new();
         for base in &current {
             if seg == "**" {
-                descendant_dirs(root, base, 8, &mut next);
-            } else if seg.contains(['*', '?']) {
+                descendant_dirs(root, base, 64, &mut next);
+            } else if seg.contains(['*', '?', '[']) {
                 let Ok(rd) = fs::read_dir(root.join(base)) else {
                     continue;
                 };
@@ -256,36 +305,33 @@ fn normalize_relative(path: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-/// Directories named by `path = "..."` in the dependency tables of a manifest.
-fn path_dependencies(manifest: &toml::Table) -> Vec<String> {
-    let mut tables: Vec<&toml::Table> = Vec::new();
-    for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(t) = manifest.get(key).and_then(toml::Value::as_table) {
-            tables.push(t);
+/// Workspace-relative directories of the local path dependencies that `manifest` uses.
+/// A `workspace = true` entry takes its path from `[workspace.dependencies]`, relative to
+/// the workspace root. Other entries are relative to `from_dir`. Paths that leave the
+/// workspace are dropped.
+fn path_dependencies(
+    manifest: &toml::Table,
+    from_dir: &Path,
+    root: Option<&toml::Table>,
+) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for table in dependency_tables(manifest, true) {
+        for (key, value) in table {
+            let found = if inherits_workspace(value) {
+                workspace_dependency(root, key)
+                    .and_then(|w| w.get("path"))
+                    .and_then(toml::Value::as_str)
+                    .and_then(|p| normalize_relative(Path::new(p)))
+            } else {
+                value
+                    .get("path")
+                    .and_then(toml::Value::as_str)
+                    .and_then(|p| normalize_relative(&from_dir.join(p)))
+            };
+            out.extend(found);
         }
     }
-    if let Some(t) = manifest
-        .get("workspace")
-        .and_then(|w| w.get("dependencies"))
-        .and_then(toml::Value::as_table)
-    {
-        tables.push(t);
-    }
-    if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
-        for target in targets.values() {
-            for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
-                if let Some(t) = target.get(key).and_then(toml::Value::as_table) {
-                    tables.push(t);
-                }
-            }
-        }
-    }
-    tables
-        .into_iter()
-        .flat_map(toml::Table::values)
-        .filter_map(|v| v.get("path").and_then(toml::Value::as_str))
-        .map(str::to_string)
-        .collect()
+    out
 }
 
 fn load_members(
@@ -314,7 +360,7 @@ fn load_members(
         .collect();
     let mut dirs: Vec<PathBuf> = Vec::new();
     for entry in strings("members") {
-        let has_wildcard = entry.contains(['*', '?']);
+        let has_wildcard = entry.contains(['*', '?', '[']);
         let found = expand_member(root, &entry);
         if found.is_empty() && !has_wildcard {
             continue; // "." names the root package.
@@ -355,18 +401,18 @@ fn add_implicit_members(
     members: &mut Vec<Member>,
     errors: &mut Vec<(PathBuf, String)>,
 ) {
-    let mut queue: Vec<(PathBuf, Vec<String>)> =
-        vec![(PathBuf::new(), path_dependencies(root_manifest))];
+    let ws = Some(root_manifest);
+    let mut queue: Vec<(PathBuf, Vec<PathBuf>)> = vec![(
+        PathBuf::new(),
+        path_dependencies(root_manifest, Path::new(""), ws),
+    )];
     queue.extend(
         members
             .iter()
-            .map(|m| (m.dir.clone(), path_dependencies(&m.manifest))),
+            .map(|m| (m.dir.clone(), path_dependencies(&m.manifest, &m.dir, ws))),
     );
-    while let Some((from, deps)) = queue.pop() {
-        for dep in deps {
-            let Some(dir) = normalize_relative(&from.join(&dep)) else {
-                continue; // The path leaves the workspace.
-            };
+    while let Some((_, deps)) = queue.pop() {
+        for dir in deps {
             if dir.as_os_str().is_empty()
                 || excluded.contains(&dir)
                 || members.iter().any(|m| m.dir == dir)
@@ -378,7 +424,7 @@ fn add_implicit_members(
                 continue;
             }
             if let Some(manifest) = read_toml(root, &rel.to_string_lossy(), errors) {
-                queue.push((dir.clone(), path_dependencies(&manifest)));
+                queue.push((dir.clone(), path_dependencies(&manifest, &dir, ws)));
                 members.push(Member { dir, manifest });
             }
         }
@@ -400,7 +446,7 @@ fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workf
     let mut out = Vec::new();
     for path in paths {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-        match fs::read_to_string(&path) {
+        match read_bounded(&path) {
             Ok(text) => match serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text) {
                 Ok(doc) => out.push(Workflow {
                     path: rel,
@@ -409,42 +455,107 @@ fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workf
                 }),
                 Err(e) => errors.push((rel, e.to_string())),
             },
-            Err(e) => errors.push((rel, e.to_string())),
+            Err(e) => errors.push((rel, e)),
         }
     }
     out
 }
 
-/// Names of the dependencies that ship in the product: `[dependencies]`,
-/// `[workspace.dependencies]`, and `[target.*.dependencies]`. Dev and build dependencies do not count.
-fn dep_names(table: &toml::Table) -> Vec<String> {
-    let mut names = Vec::new();
-    if let Some(t) = table.get("dependencies").and_then(toml::Value::as_table) {
-        names.extend(t.keys().cloned());
+/// Tables that list dependencies of one kind in a manifest: `[dependencies]` and
+/// `[target.*.dependencies]`, or all kinds when `all_kinds` is set.
+fn dependency_tables(manifest: &toml::Table, all_kinds: bool) -> Vec<&toml::Table> {
+    let kinds: &[&str] = if all_kinds {
+        &["dependencies", "dev-dependencies", "build-dependencies"]
+    } else {
+        &["dependencies"]
+    };
+    let mut out = Vec::new();
+    for kind in kinds {
+        if let Some(t) = manifest.get(*kind).and_then(toml::Value::as_table) {
+            out.push(t);
+        }
     }
-    if let Some(t) = table
-        .get("workspace")
-        .and_then(|w| w.get("dependencies"))
-        .and_then(toml::Value::as_table)
-    {
-        names.extend(t.keys().cloned());
-    }
-    if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
-        for t in targets.values() {
-            if let Some(d) = t.get("dependencies").and_then(toml::Value::as_table) {
-                names.extend(d.keys().cloned());
+    if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
+        for target in targets.values() {
+            for kind in kinds {
+                if let Some(t) = target.get(*kind).and_then(toml::Value::as_table) {
+                    out.push(t);
+                }
             }
         }
     }
-    names
+    out
 }
 
-/// Detect the project type from the dependencies of the root and members.
+/// The `[workspace.dependencies]` entry for `key` in the root manifest.
+fn workspace_dependency<'a>(root: Option<&'a toml::Table>, key: &str) -> Option<&'a toml::Value> {
+    root?.get("workspace")?.get("dependencies")?.get(key)
+}
+
+fn inherits_workspace(value: &toml::Value) -> bool {
+    value.get("workspace") == Some(&toml::Value::Boolean(true))
+}
+
+/// Crate name of a dependency entry: the `package` rename when there is one,
+/// also through `workspace = true`, and the table key otherwise.
+fn effective_name(key: &str, value: &toml::Value, root: Option<&toml::Table>) -> String {
+    let rename = |v: &toml::Value| {
+        v.get("package")
+            .and_then(toml::Value::as_str)
+            .map(str::to_string)
+    };
+    rename(value)
+        .or_else(|| {
+            if inherits_workspace(value) {
+                workspace_dependency(root, key).and_then(rename)
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| key.to_string())
+}
+
+/// Every dependency entry of `name` (by crate name) in the root and member manifests.
+/// An entry that uses `workspace = true` also gives its `[workspace.dependencies]` value.
+/// A workspace dependency that no package uses is not returned.
+pub(crate) fn dependency_values<'a>(p: &'a Project, name: &str) -> Vec<&'a toml::Value> {
+    let root = p.manifest.as_ref();
+    let mut out = Vec::new();
+    for (_, m) in p.all_manifests() {
+        for table in dependency_tables(m, true) {
+            for (key, value) in table {
+                if effective_name(key, value, root) != name {
+                    continue;
+                }
+                out.push(value);
+                if inherits_workspace(value) {
+                    out.extend(workspace_dependency(root, key));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Crate names of the dependencies that ship in the product: `[dependencies]` and
+/// `[target.*.dependencies]`. Dev and build dependencies do not count, and a
+/// `[workspace.dependencies]` entry counts only when a package inherits it.
+fn product_dependency_names(manifest: &toml::Table, root: Option<&toml::Table>) -> Vec<String> {
+    dependency_tables(manifest, false)
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| effective_name(key, value, root))
+        .collect()
+}
+
+/// Detect the project type from the product dependencies of the root and members.
 #[must_use]
 pub fn detect_type(manifest: Option<&toml::Table>, members: &[Member]) -> ProjectType {
-    let mut deps: Vec<String> = manifest.map(dep_names).unwrap_or_default();
+    let mut deps: Vec<String> = manifest
+        .map(|m| product_dependency_names(m, manifest))
+        .unwrap_or_default();
     for m in members {
-        deps.extend(dep_names(&m.manifest));
+        deps.extend(product_dependency_names(&m.manifest, manifest));
     }
     let has = |names: &[&str]| deps.iter().any(|d| names.contains(&d.as_str()));
     if has(&[
@@ -796,5 +907,143 @@ mod tests {
             0,
             "no [workspace] table, so no implicit members"
         );
+    }
+
+    #[test]
+    fn members_glob_character_classes_negation_and_deep_recursion() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"crates/app-[12]\", \"neg/x-[!1]\", \"deep/**/app\"]\n",
+        );
+        for n in [
+            "crates/app-1",
+            "crates/app-2",
+            "crates/app-3",
+            "neg/x-1",
+            "neg/x-2",
+        ] {
+            write(&d, &format!("{n}/Cargo.toml"), PKG);
+        }
+        write(&d, "deep/a/b/c/d/e/f/g/h/i/j/app/Cargo.toml", PKG);
+        let p = Project::load(d.path(), None).unwrap();
+        let mut dirs: Vec<String> = p
+            .members
+            .iter()
+            .map(|m| m.dir.to_string_lossy().replace('\\', "/"))
+            .collect();
+        dirs.sort();
+        assert_eq!(
+            dirs,
+            [
+                "crates/app-1",
+                "crates/app-2",
+                "deep/a/b/c/d/e/f/g/h/i/j/app",
+                "neg/x-2"
+            ]
+        );
+        assert_eq!(p.parse_errors.len(), 0, "{:?}", p.parse_errors);
+    }
+
+    #[test]
+    fn renamed_dependencies_use_the_package_name() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            &format!("{PKG}[dependencies]\nhttp = {{ package = \"axum\", version = \"0.8\" }}\n"),
+        );
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.project_type, ProjectType::WebApi);
+    }
+
+    #[test]
+    fn unused_workspace_dependencies_do_not_set_project_type() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            &format!(
+                "{PKG}[workspace]\n[workspace.dependencies]\naxum = \"0.8\"\n[dependencies]\nclap = \"4\"\n"
+            ),
+        );
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.project_type, ProjectType::CliTui);
+    }
+
+    #[test]
+    fn inherited_workspace_dependencies_set_project_type() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\"]\n[workspace.dependencies]\nweb = { package = \"axum\", version = \"0.8\" }\n",
+        );
+        write(
+            &d,
+            "a/Cargo.toml",
+            &format!("{PKG}[dependencies]\nweb.workspace = true\n"),
+        );
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.project_type, ProjectType::WebApi);
+    }
+
+    #[test]
+    fn oversized_toml_and_yaml_are_diagnostics_not_reads() {
+        let d = TempDir::new().unwrap();
+        write(&d, "Cargo.toml", PKG);
+        let big = "# pad\n".repeat(200_000);
+        write(&d, "rust-toolchain.toml", &big);
+        write(&d, ".github/workflows/big.yml", &big);
+        let p = Project::load(d.path(), None).unwrap();
+        assert!(p.toolchain.is_none());
+        assert_eq!(p.workflows.len(), 0);
+        let big_errors = p
+            .parse_errors
+            .iter()
+            .filter(|(_, e)| e.contains("larger than"))
+            .count();
+        assert_eq!(big_errors, 2, "{:?}", p.parse_errors);
+    }
+
+    #[test]
+    fn unused_workspace_dependency_paths_are_not_members() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            &format!(
+                "{PKG}[workspace]\n[workspace.dependencies]\nother = {{ path = \"tools/other\" }}\n"
+            ),
+        );
+        write(&d, "tools/other/Cargo.toml", PKG);
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.members.len(), 0);
+    }
+
+    #[test]
+    fn inherited_path_dependency_is_a_member_relative_to_the_root() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\"]\n[workspace.dependencies]\nhelper = { path = \"tools/helper\" }\nunused = { path = \"tools/unused\" }\n",
+        );
+        write(
+            &d,
+            "a/Cargo.toml",
+            &format!("{PKG}[dependencies]\nhelper.workspace = true\n"),
+        );
+        write(&d, "tools/helper/Cargo.toml", PKG);
+        write(&d, "tools/unused/Cargo.toml", PKG);
+        let p = Project::load(d.path(), None).unwrap();
+        let mut dirs: Vec<String> = p
+            .members
+            .iter()
+            .map(|m| m.dir.to_string_lossy().replace('\\', "/"))
+            .collect();
+        dirs.sort();
+        assert_eq!(dirs, ["a", "tools/helper"]);
     }
 }

@@ -98,14 +98,22 @@ pub enum Format {
     Sarif,
 }
 
+/// The report cannot be written in the requested format.
+#[derive(Debug, thiserror::Error)]
+#[error("cannot serialize report: {0}")]
+pub struct RenderError(pub(crate) String);
+
 /// Render the report in `format`. `color` only affects `Human`.
-#[must_use]
-pub fn render(report: &Report, format: Format, color: bool) -> String {
+///
+/// # Errors
+/// Returns `RenderError` when JSON or SARIF serialization fails, for example when
+/// a path is not valid UTF-8.
+pub fn render(report: &Report, format: Format, color: bool) -> Result<String, RenderError> {
     match format {
-        Format::Human => human::render(report, color),
+        Format::Human => Ok(human::render(report, color)),
         Format::Json => json::render(report),
-        Format::Markdown => markdown::render(report),
-        Format::Sarif => sarif::render(report),
+        Format::Markdown => Ok(markdown::render(report)),
+        Format::Sarif => Ok(sarif::render(report)),
     }
 }
 

@@ -4,7 +4,7 @@ use bessemer::report::{Format, render};
 
 #[test]
 fn json_has_schema_and_fields() {
-    let out = render(&common::sample_report(), Format::Json, false);
+    let out = render(&common::sample_report(), Format::Json, false).unwrap();
     assert!(out.ends_with('\n'));
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["schema_version"], 1);
@@ -20,12 +20,12 @@ fn json_has_schema_and_fields() {
 
 #[test]
 fn json_snapshot() {
-    insta::assert_snapshot!(render(&common::sample_report(), Format::Json, false));
+    insta::assert_snapshot!(render(&common::sample_report(), Format::Json, false).unwrap());
 }
 
 #[test]
 fn human_plain_snapshot() {
-    let out = render(&common::sample_report(), Format::Human, false);
+    let out = render(&common::sample_report(), Format::Human, false).unwrap();
     assert!(!out.contains('\u{1b}'), "plain output has ANSI codes");
     insta::assert_snapshot!(out);
 }
@@ -33,19 +33,19 @@ fn human_plain_snapshot() {
 #[test]
 fn human_color_has_ansi_only_when_enabled() {
     let r = common::sample_report();
-    assert!(render(&r, Format::Human, true).contains('\u{1b}'));
-    assert!(!render(&r, Format::Human, false).contains('\u{1b}'));
+    assert!(render(&r, Format::Human, true).unwrap().contains('\u{1b}'));
+    assert!(!render(&r, Format::Human, false).unwrap().contains('\u{1b}'));
 }
 
 #[test]
 fn markdown_snapshot() {
-    let out = render(&common::sample_report(), Format::Markdown, true);
+    let out = render(&common::sample_report(), Format::Markdown, true).unwrap();
     assert!(!out.contains('\u{1b}'), "markdown never has ANSI codes");
     insta::assert_snapshot!(out);
 }
 
 fn sarif() -> serde_json::Value {
-    serde_json::from_str(&render(&common::sample_report(), Format::Sarif, false)).unwrap()
+    serde_json::from_str(&render(&common::sample_report(), Format::Sarif, false).unwrap()).unwrap()
 }
 
 #[test]
@@ -103,14 +103,15 @@ fn sarif_locations() {
 
 #[test]
 fn sarif_snapshot() {
-    insta::assert_snapshot!(render(&common::sample_report(), Format::Sarif, false));
+    insta::assert_snapshot!(render(&common::sample_report(), Format::Sarif, false).unwrap());
 }
 
 #[test]
 fn sarif_percent_encodes_paths() {
     let mut r = common::sample_report();
     r.findings[0].path = Some(std::path::PathBuf::from(".github/workflows/ci#1 a?.yml"));
-    let v: serde_json::Value = serde_json::from_str(&render(&r, Format::Sarif, false)).unwrap();
+    let v: serde_json::Value =
+        serde_json::from_str(&render(&r, Format::Sarif, false).unwrap()).unwrap();
     let results = v["runs"][0]["results"].as_array().unwrap();
     let res = results
         .iter()
@@ -120,4 +121,15 @@ fn sarif_percent_encodes_paths() {
         res["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
         ".github/workflows/ci%231%20a%3F.yml"
     );
+}
+
+#[test]
+#[cfg(unix)]
+fn render_json_reports_serialization_errors() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut r = common::sample_report();
+    r.project.path = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"bad-\xff-path"));
+    let err = render(&r, Format::Json, false).unwrap_err();
+    assert!(err.to_string().contains("cannot serialize"), "{err}");
+    assert!(render(&r, Format::Human, false).is_ok());
 }

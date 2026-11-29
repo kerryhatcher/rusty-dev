@@ -42,21 +42,9 @@ pub fn rules() -> Vec<FnRule> {
     ]
 }
 
-/// The dependency entry for `name`, resolved through workspace inheritance.
-fn dependency<'a>(p: &'a Project, name: &str) -> Option<&'a Value> {
-    let ws = p
-        .manifest
-        .as_ref()
-        .and_then(|m| get(m, &["workspace", "dependencies", name]));
-    for (_, m) in p.all_manifests() {
-        for table in ["dependencies", "dev-dependencies", "build-dependencies"] {
-            if let Some(v) = get(m, &[table, name]) {
-                let inherits = v.get("workspace") == Some(&Value::Boolean(true));
-                return if inherits { ws.or(Some(v)) } else { Some(v) };
-            }
-        }
-    }
-    ws
+/// Every entry for the crate `name` that a package uses. See [`crate::project::dependency_values`].
+fn dependency_values<'a>(p: &'a Project, name: &str) -> Vec<&'a Value> {
+    crate::project::dependency_values(p, name)
 }
 
 /// True when any text file under the project (not `target`, `.git`, `node_modules`) contains `needle`.
@@ -89,13 +77,15 @@ fn project_contains(p: &Project, needle: &str) -> bool {
 }
 
 fn clap_derive(p: &Project) -> Outcome {
-    let Some(dep) = dependency(p, "clap") else {
+    let entries = dependency_values(p, "clap");
+    if entries.is_empty() {
         return Outcome::Skipped("clap is not a dependency".to_string());
-    };
-    let has_derive = dep
-        .get("features")
-        .and_then(Value::as_array)
-        .is_some_and(|f| f.iter().any(|x| x.as_str() == Some("derive")));
+    }
+    let has_derive = entries.iter().any(|dep| {
+        dep.get("features")
+            .and_then(Value::as_array)
+            .is_some_and(|f| f.iter().any(|x| x.as_str() == Some("derive")))
+    });
     check(
         has_derive,
         "clap does not use the `derive` feature",
@@ -166,7 +156,7 @@ fn error_rfc9457(p: &Project) -> Outcome {
 }
 
 fn sqlx_offline(p: &Project) -> Outcome {
-    if dependency(p, "sqlx").is_none() {
+    if dependency_values(p, "sqlx").is_empty() {
         return Outcome::Skipped("sqlx is not a dependency".to_string());
     }
     check(
@@ -469,5 +459,23 @@ mod tests {
         let big = format!("#![no_std]\n{}", "// pad\n".repeat(200_000));
         let (_d, p) = project(&[("src/lib.rs", &big)]);
         assert!(matches!(no_std(&p), Outcome::Fail { .. }));
+    }
+
+    #[test]
+    fn clap_derive_sees_renamed_dependency() {
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            "[package]\nname=\"x\"\n[dependencies]\ncli = { package = \"clap\", version = \"4\", features = [\"derive\"] }\n",
+        )]);
+        assert!(passes(&clap_derive(&p)));
+    }
+
+    #[test]
+    fn unused_workspace_dependency_does_not_trigger_sqlx_rule() {
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            "[package]\nname=\"x\"\n[workspace]\n[workspace.dependencies]\nsqlx = \"0.8\"\n",
+        )]);
+        assert!(matches!(sqlx_offline(&p), Outcome::Skipped(_)));
     }
 }

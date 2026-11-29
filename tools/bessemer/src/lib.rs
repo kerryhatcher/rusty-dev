@@ -84,7 +84,7 @@ fn execute(cli: &Cli) -> Result<u8, String> {
     report.project.path.clone_from(&cli.path);
 
     let color = use_color(cli);
-    let text = render(&report, cli.format, color);
+    let text = render(&report, cli.format, color).map_err(|e| e.to_string())?;
     std::io::stdout()
         .write_all(text.as_bytes())
         .map_err(|e| format!("cannot write to stdout: {e}"))?;
@@ -93,7 +93,10 @@ fn execute(cli: &Cli) -> Result<u8, String> {
         let format = cli
             .format_file
             .unwrap_or_else(|| format_from_extension(path));
-        write_file(path, &render(&report, format, false))?;
+        write_file(
+            path,
+            &render(&report, format, false).map_err(|e| e.to_string())?,
+        )?;
     }
     Ok(if report.gate.passed {
         EXIT_PASS
