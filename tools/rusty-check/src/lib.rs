@@ -5,6 +5,9 @@ pub mod engine;
 pub mod project;
 pub mod report;
 pub mod rule;
+pub mod rules;
+#[cfg(test)]
+pub(crate) mod testutil;
 
 use std::ffi::OsString;
 use std::process::ExitCode;

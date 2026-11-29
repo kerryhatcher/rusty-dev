@@ -189,6 +189,64 @@ pub struct Finding {
     pub line: Option<u32>,
 }
 
+/// A rule built from a plain function.
+pub struct FnRule {
+    id: &'static str,
+    tier: Tier,
+    severity: Severity,
+    types: &'static [ProjectType],
+    guide: &'static str,
+    check: fn(&Project) -> Outcome,
+}
+
+impl FnRule {
+    /// Build a rule with default severity `error` that applies to all project types.
+    #[must_use]
+    pub fn new(
+        id: &'static str,
+        tier: Tier,
+        guide: &'static str,
+        check: fn(&Project) -> Outcome,
+    ) -> Self {
+        FnRule {
+            id,
+            tier,
+            severity: Severity::Error,
+            types: &[],
+            guide,
+            check,
+        }
+    }
+
+    /// Limit the rule to the given project types.
+    #[must_use]
+    pub fn only(mut self, types: &'static [ProjectType]) -> Self {
+        self.types = types;
+        self
+    }
+}
+
+impl Rule for FnRule {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+    fn tier(&self) -> Tier {
+        self.tier
+    }
+    fn default_severity(&self) -> Severity {
+        self.severity
+    }
+    fn applies_to(&self) -> &'static [ProjectType] {
+        self.types
+    }
+    fn guide(&self) -> &'static str {
+        self.guide
+    }
+    fn check(&self, project: &Project) -> Outcome {
+        (self.check)(project)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
