@@ -1,0 +1,16 @@
+# release-plz.toml
+[workspace]
+changelog_update = true
+dependencies_update = false     # Dependabot updates external dependencies.
+git_release_enable = true       # Create a GitHub release when the job publishes the tag.
+git_release_draft = true        # Keep a draft until you upload the binaries and SBOMs.
+pr_labels = ["release"]
+# Open release pull requests for features, fixes, and incompatible changes (type!:).
+# Other commits enter the changelog.
+release_commits = "^((feat|fix)[(!:]|[a-z]+(\\([^)]*\\))?!:)"
+semver_check = true             # Use cargo-semver-checks to calculate new versions.
+
+[[package]]
+name = "bessemer"
+# This repository holds guides and tools. Prefix the tag with the package name.
+git_tag_name = "bessemer-v{{ version }}"

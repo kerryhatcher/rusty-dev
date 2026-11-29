@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # Open or update the release pull request after each merge to main.
+  # This job needs the GitHub App from releases.md ("GitHub App token for the
+  # release workflow"), because pull requests from the default GITHUB_TOKEN do
+  # not start CI. It stays off until the RELEASE_APP_CLIENT_ID variable exists.
+  release-pr:
+    name: release-pr
+    if: ${{ vars.RELEASE_APP_CLIENT_ID != '' && !startsWith(github.event.head_commit.message, 'chore(release):') }}
+    # Update one release pull request at a time. The job checks for the latest commit.
+    concurrency:
+      group: release-plz-${{ github.ref }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app-token
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Give the token only the permissions for the release branch and pull request.
+          permission-contents: write
+          permission-pull-requests: write
+      # Jobs can operate in a different sequence from pushes.
+      # If main has a newer commit, skip this job.
+      - name: Check this run is for the latest main commit
+        id: fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_SHA: ${{ github.sha }}
+        run: |
+          head=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          if [ "$head" = "$RUN_SHA" ]; then latest=true; else latest=false; fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+      - name: Update Release PR
+        if: steps.fresh.outputs.latest == 'true'
+        uses: release-plz/action@66b324fd6c72d05d2a08568492ecdd62bfb8a62b # v0.5.148
+        with:
+          command: release-pr
+          manifest_path: tools/bessemer/Cargo.toml
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+
+  # After a release pull request merges to main, publish to crates.io with OIDC.
+  # Create the Git tag and GitHub release.
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write # crates.io Trusted Publishing uses this permission.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - name: Release crates and tag
+        id: rp
+        uses: release-plz/action@66b324fd6c72d05d2a08568492ecdd62bfb8a62b # v0.5.148
+        with:
+          command: release
+          manifest_path: tools/bessemer/Cargo.toml
+        env:
+          # Tags and releases from GITHUB_TOKEN do not start other workflows.
+          # Use the GitHub App token (releases.md) if a release must start a workflow.
+          GITHUB_TOKEN: ${{ github.token }}
+          # Do not set CARGO_REGISTRY_TOKEN. release-plz uses OIDC automatically.
