@@ -1,0 +1,57 @@
+# CI/CD, Releases, and Governance Reference
+
+## CI Workflow Design (`.github/workflows/ci.yml`)
+
+- **Triggers**: `push` (`main`), `pull_request`, `merge_group`, and weekly `schedule` (`cron: "0 6 * * 1"`) to catch new advisories when no PRs land.
+- **Concurrency**:
+  ```yaml
+  concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  ```
+- **Least privilege**: Top-level `permissions: { contents: read }`. Every `actions/checkout` sets `persist-credentials: false`.
+- **Action pinning**: Pin every `uses:` action to a full 40-character commit SHA with a `# vX.Y.Z` comment.
+- **Parallel jobs**:
+  1. `test`: Matrix `[ubuntu-latest, macos-latest, windows-latest]`, `fail-fast: false`, `Swatinem/rust-cache`, `cargo nextest run --locked`, `cargo nextest run --all-features --locked`, and (only when the package defines a library target) `cargo test --doc --locked` and `cargo test --doc --all-features --locked`.
+  2. `lint & doc`: `cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked`.
+  3. `msrv`: `env.RUSTUP_TOOLCHAIN: "<msrv>"` (overrides `rust-toolchain.toml`), `cargo test --all-features --locked`.
+  4. `semver` (libraries): Checkout with `fetch-depth: 0` (or fetch `origin/main` with full history so merge-base is available), then run `cargo semver-checks --baseline-rev "$(git merge-base HEAD origin/main)" --release-type minor` (or `major` when PR title has `!`).
+  5. `security`: `cargo audit`, `cargo deny check`, Trivy (`vuln,secret`, `exit-code: "1"`, `skip-dirs: target`, pinned binary `version`), `zizmor`, and informational `cargo geiger`.
+  6. `vet`: `cargo vet --locked`.
+
+## Conventional Commits Enforcement
+
+Configure repository to allow **squash merges only**, using the PR title as the commit title and a blank body (`squash_merge_commit_title=PR_TITLE`, `squash_merge_commit_message=BLANK`).
+
+Check PR titles in `.github/workflows/pr-title.yml` with `permissions: {}` and no third-party actions (read `TITLE` from `env:`, never interpolate `${{ github.event.pull_request.title }}` directly into shell code):
+
+```regex
+^(feat|fix|docs|chore|ci|refactor|test)(\([A-Za-z0-9._/-]+\))?!?: [^[:space:]].*$
+```
+
+| Prefix | Version impact |
+|--------|----------------|
+| `fix:` | Patch (`0.1.x` / `1.0.x`) |
+| `feat:` | Minor (`1.x.0`) |
+| `<type>!:` | Major (`x.0.0`, or minor for `0.x`) |
+| `docs:`, `chore:`, `ci:`, `refactor:`, `test:` | Included in changelog, does not trigger a release PR on its own (when filtered via `release_commits` in `release-plz.toml`) |
+
+Use `fix(deps): ...` when a dependency security fix needs its own release.
+
+## Automated Releases (`release-plz`)
+
+- `release-plz` runs `cargo-semver-checks` automatically, bumps versions, updates `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` in a reviewable Release PR, and publishes after human merge.
+- Use **crates.io OIDC Trusted Publishing** (ephemeral GitHub OIDC token, no long-lived `CARGO_REGISTRY_TOKEN`).
+- Build release binaries with `cargo-auditable` and `--locked`.
+- Attach to every GitHub Release:
+  - SHA-256 checksums (`SHA256SUMS`)
+  - Software Bill of Materials (SBOM) meeting CISA 2026 minimum elements
+  - SLSA build provenance attestations (`actions/attest-build-provenance`)
+  - Adopter verification commands (`sha256sum -c`, `gh attestation verify`)
+
+## Governance & Repository Rulesets
+
+- **Licensing**: Dual-license `MIT OR Apache-2.0` (`LICENSE-MIT` + `LICENSE-APACHE` in root) and note Apache-2.0 Section 5 inbound=outbound licensing in `CONTRIBUTING.md`.
+- **Rulesets**: Protect `main`, active release branches, and `v*` release tags (restrict `v*` tag creation/update/deletion to the release GitHub App). Require PR reviews, status checks, and no direct pushes.
+- **`CODEOWNERS`**: Require expert review on `.github/workflows/`, `deny.toml`, `supply-chain/`, `SECURITY.md`, cryptography, authentication, and `unsafe`/FFI modules.
+- **Continuity**: Two or more org owners with phishing-resistant MFA; grant crate ownership to a GitHub team (`cargo owner --add github:<org>:<team>`).

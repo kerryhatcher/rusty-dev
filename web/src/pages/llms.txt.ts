@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { REPO_URL, firstParagraph, isIndex, loadDocs } from '../lib/docs';
+import { REPO_URL, firstParagraph, groupDocs, isIndex, loadDocs } from '../lib/docs';
 
 /**
  * /llms.txt — an index (https://llmstxt.org) pointing language models at the
@@ -10,7 +10,7 @@ export const GET: APIRoute = ({ site }) => {
   const base = new URL(import.meta.env.BASE_URL.replace(/\/?$/, '/'), site);
   const url = (file: string) => new URL(file, base).href;
   const index = docs.find(isIndex);
-  const guides = docs.filter((d) => !isIndex(d));
+  const guideGroups = groupDocs(docs);
 
   const readme = index?.raw ?? '';
   const paragraphs = readme
@@ -39,14 +39,16 @@ export const GET: APIRoute = ({ site }) => {
         ]
       : []),
     '',
-    '## Guides',
-    '',
-    ...guides.map((d) => {
-      const intro = firstParagraph(d.raw).replace(/:$/, '.');
-      const covers = d.description ? ` Covers: ${d.description}.` : '';
-      return `- [${d.label}](${url(d.file)}): ${intro}${covers}`;
-    }),
-    '',
+    ...guideGroups.flatMap((g) => [
+      `## ${g.label}`,
+      '',
+      ...g.docs.map((d) => {
+        const intro = firstParagraph(d.raw).replace(/:$/, '.');
+        const covers = d.description ? ` Covers: ${d.description}.` : '';
+        return `- [${d.label}](${url(d.file)}): ${intro}${covers}`;
+      }),
+      '',
+    ]),
     '## Optional',
     '',
     `- [Full text](${url('llms-full.txt')}): All guides in one Markdown file.`,

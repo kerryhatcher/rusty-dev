@@ -1,0 +1,141 @@
+---
+name: rust-web-api
+description: Production Rust web API and backend service development with Axum, Tower, SQLx, Tracing, OpenAPI (utoipa), and cargo-chef containers. Use when building Rust HTTP APIs, configuring tower-http middleware limits and graceful shutdown, returning RFC 9457 Problem Details errors, setting up SQLx offline builds, writing in-memory router tests, or hardening Dockerfiles.
+license: MIT
+metadata:
+  author: kerryhatcher
+  repository: https://github.com/kerryhatcher/rusty-dev
+---
+
+# Rust Web API Services
+
+Build predictable, low-latency, observable, and hardened HTTP API services in Rust. Pair with `rust-dev` for general Cargo, lint, MSRV, testing, and supply-chain standards.
+
+## Recommended Crate Stack
+
+Standardize on `tokio` and pure-Rust TLS (`rustls`):
+
+| Purpose | Crate | Guidance |
+|---------|-------|----------|
+| HTTP framework | `axum` | Default choice; macro-free extractors and native `tower` middleware. |
+| High-throughput alternative | `actix-web` | Thread-per-core runtime for specialized low-tail-latency workloads. |
+| Middleware | `tower`, `tower-http` | Timeouts, request body limits, CORS, compression, and HTTP tracing. |
+| Database access | `sqlx` | Async SQL with compile-time query verification and embedded migrations. |
+| Telemetry | `tracing`, `tracing-subscriber` | Structured JSON logs and span-aware async diagnostics. |
+| OpenAPI | `utoipa` | Derive OpenAPI specs directly from Rust request/response types. |
+| Outbound HTTP | `reqwest` | Use `default-features = false, features = ["rustls", "json"]` (on `reqwest` 0.13+, plus `ClientBuilder::tls_backend_rustls()` if another dep can enable `native-tls`; on 0.12 use `rustls-tls` + `use_rustls_tls()`); share one `Client` in state. |
+
+## Layered Architecture and Shared State
+
+Keep HTTP concerns isolated so domain logic can be tested without a server:
+
+- `routes` / `handlers`: Extract and validate HTTP inputs; map domain results to HTTP responses.
+- `domain` / `services`: Business rules with no dependency on HTTP types.
+- `repositories`: Database queries and external API calls.
+
+Bundle shared resources (DB pool, `reqwest::Client`, config) in an `AppState` struct passed via Axum's `State` extractor—never global statics.
+
+## Middleware Limits, Health Checks, and Graceful Shutdown
+
+Limit response creation time after headers are read, limit body size, and drain in-flight requests during deploys. `TimeoutLayer` bounds only the service response future after Hyper parses request headers—it does not protect against incomplete request headers (slowloris) or bound a streaming response body after headers are returned. Enforce header read timeouts at a reverse proxy.
+
+```rust
+use axum::{routing::get, Router};
+use std::net::SocketAddr;
+use std::time::Duration;
+use tokio::signal;
+use tower::ServiceBuilder;
+use tower_http::{
+    compression::CompressionLayer,
+    limit::RequestBodyLimitLayer,
+    timeout::TimeoutLayer,
+    trace::TraceLayer,
+};
+
+async fn health() -> &'static str {
+    "ok"
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sig) = signal::unix::signal(signal::unix::SignalKind::terminate()) {
+            sig.recv().await;
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+}
+
+pub async fn serve(addr: SocketAddr) -> std::io::Result<()> {
+    let middleware = ServiceBuilder::new()
+        .layer(TraceLayer::new_for_http())
+        .layer(CompressionLayer::new())
+        .layer(TimeoutLayer::new(Duration::from_secs(30)))
+        .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024));
+
+    let app = Router::new()
+        .route("/healthz", get(health))
+        .layer(middleware);
+
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+}
+```
+
+- Expose separate liveness (`/healthz`) and readiness (`/readyz`) endpoints; `/readyz` should probe database connectivity with a short timeout.
+
+## Structured Errors (RFC 9457)
+
+- **Never call `unwrap` or `expect` in request handlers.**
+- Return a centralized error enum implementing `IntoResponse` that serializes **RFC 9457 Problem Details** (`Content-Type: application/problem+json`) with `type`, `title`, `status`, and `detail`.
+- Log internal stack traces, SQL errors, and upstream failures with `tracing` only—never leak internal error messages to clients.
+
+## Database Queries and Offline CI Builds (`sqlx`)
+
+Use `sqlx::query!` and `sqlx::query_as!` for compile-time SQL and type checking:
+
+1. Configure explicit `max_connections`, `acquire_timeout`, and `idle_timeout` on the pool.
+2. Generate and commit offline metadata against a local database:
+   ```bash
+   cargo sqlx prepare --workspace -- --all-targets
+   ```
+   Commit the `.sqlx/` directory.
+3. Set `SQLX_OFFLINE=true` in CI and container builds so compilation succeeds without a live DB.
+4. Keep migrations in `migrations/` and run them in a controlled deployment step or startup hook.
+
+## Observability and Security Controls
+
+- Emit structured JSON logs with `tracing-subscriber` in production, controlled by `RUST_LOG`.
+- Propagate W3C Trace Context (`traceparent`) across inbound and outbound `reqwest` requests via `tracing-opentelemetry`.
+- Validate auth tokens, authorization scopes, and request schemas on every protected route.
+- Configure strict CORS origins in `tower_http::cors::CorsLayer`—never combine wildcard origins with credentials.
+- Rate-limit auth and write endpoints at the reverse proxy or middleware layer.
+- Redact secrets, `Authorization` headers, and PII from logs and traces.
+
+## Testing
+
+- **In-memory router tests**: Exercise `axum::Router` directly using `tower::ServiceExt::oneshot` without binding a TCP port.
+- **Database tests**: Run migrations and queries against ephemeral databases in CI (test containers or per-test schemas).
+- **Negative & hostile input tests**: Verify unauthorized requests, malformed JSON, oversized bodies, and invalid query params return expected 4xx status codes without panicking.
+- **OpenAPI drift check**: Generate and verify the `utoipa` OpenAPI document in CI so docs stay in sync with handlers.
+
+## Container Packaging
+
+- Use multi-stage builds with **`cargo-chef`** to cache dependency builds separately from source changes.
+- Copy only the compiled binary into a minimal runtime image (Distroless or `debian:bookworm-slim` + `ca-certificates`).
+- Pin base images by **SHA-256 digest** in the `Dockerfile`.
+- Run as a **non-root user** with a **read-only root filesystem**.
+- Scan images with Trivy and publish a container SBOM and SLSA provenance attestation.
