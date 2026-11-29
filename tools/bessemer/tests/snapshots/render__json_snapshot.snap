@@ -1,0 +1,114 @@
+---
+source: tests/render.rs
+expression: "render(&common::sample_report(), Format::Json, false)"
+---
+{
+  "schema_version": 1,
+  "project": {
+    "path": "/work/demo",
+    "project_type": "cli-tui"
+  },
+  "level_reached": 0,
+  "target_level": 2,
+  "scores": [
+    {
+      "tier": 1,
+      "passed": 1,
+      "total": 2,
+      "percent": 50.0
+    },
+    {
+      "tier": 2,
+      "passed": 0,
+      "total": 1,
+      "percent": 0.0
+    },
+    {
+      "tier": 3,
+      "passed": 0,
+      "total": 1,
+      "percent": 0.0
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "reason": "1 failing rule(s) at or above the fail-on threshold; level 0 reached, target 2"
+  },
+  "findings": [
+    {
+      "id": "cargo/edition-2024",
+      "tier": 1,
+      "severity": "error",
+      "status": "fail",
+      "message": "edition is 2021",
+      "fix": "Set `edition = \"2024\"`.",
+      "guide_url": "https://example.test/cargo/edition-2024.md",
+      "path": "Cargo.toml",
+      "line": 4
+    },
+    {
+      "id": "cargo/rust-version",
+      "tier": 1,
+      "severity": "error",
+      "status": "pass",
+      "message": "",
+      "fix": "",
+      "guide_url": "https://example.test/cargo/rust-version.md",
+      "path": null,
+      "line": null
+    },
+    {
+      "id": "ci/msrv-job",
+      "tier": 2,
+      "severity": "warn",
+      "status": "fail",
+      "message": "No CI job checks the MSRV",
+      "fix": "Add an `msrv` job.",
+      "guide_url": "https://example.test/ci/msrv-job.md",
+      "path": null,
+      "line": null
+    },
+    {
+      "id": "ci/scheduled",
+      "tier": 3,
+      "severity": "info",
+      "status": "fail",
+      "message": "No schedule trigger",
+      "fix": "Add a cron trigger.",
+      "guide_url": "https://example.test/ci/scheduled.md",
+      "path": null,
+      "line": null
+    },
+    {
+      "id": "supply-chain/vet",
+      "tier": 3,
+      "severity": "info",
+      "status": "skipped",
+      "message": "not checked",
+      "fix": "",
+      "guide_url": "https://example.test/supply-chain/vet.md",
+      "path": null,
+      "line": null
+    },
+    {
+      "id": "governance/codeowners",
+      "tier": 3,
+      "severity": "info",
+      "status": "exempt",
+      "message": "solo maintainer",
+      "fix": "",
+      "guide_url": "https://example.test/governance/codeowners.md",
+      "path": null,
+      "line": null
+    }
+  ],
+  "summary": {
+    "passed": 1,
+    "failed": 3,
+    "skipped": 1,
+    "exempt": 1,
+    "errors": 1,
+    "warnings": 1,
+    "infos": 1
+  }
+}

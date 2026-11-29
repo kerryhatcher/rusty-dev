@@ -1,0 +1,30 @@
+---
+source: tests/render.rs
+expression: out
+---
+# bessemer report
+
+- **Project:** `/work/demo`
+- **Type:** cli-tui
+- **Level reached:** 0 of 3 (target 2)
+- **Gate:** failed - 1 failing rule(s) at or above the fail-on threshold; level 0 reached, target 2
+
+## Scores
+
+| Tier | Passed | Total | Score |
+|---|---|---|---|
+| L1 Baseline | 1 | 2 | 50% |
+| L2 Hardened | 0 | 1 | 0% |
+| L3 Enterprise | 0 | 1 | 0% |
+
+## Findings
+
+| Severity | Tier | Rule | Problem | Fix | Location |
+|---|---|---|---|---|---|
+| error | L1 | [`cargo/edition-2024`](https://example.test/cargo/edition-2024.md) | edition is 2021 | Set `edition = "2024"`. | `Cargo.toml:4` |
+| warn | L2 | [`ci/msrv-job`](https://example.test/ci/msrv-job.md) | No CI job checks the MSRV | Add an `msrv` job. |  |
+| info | L3 | [`ci/scheduled`](https://example.test/ci/scheduled.md) | No schedule trigger | Add a cron trigger. |  |
+
+## Summary
+
+1 passed, 3 failed (1 errors, 1 warnings, 1 info), 1 skipped, 1 exempt.

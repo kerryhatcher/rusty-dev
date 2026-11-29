@@ -1,0 +1,107 @@
+---
+source: tests/render.rs
+expression: "render(&common::sample_report(), Format::Sarif, false)"
+---
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "results": [
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Cargo.toml"
+                },
+                "region": {
+                  "startLine": 4
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "edition is 2021 Fix: Set `edition = \"2024\"`."
+          },
+          "ruleId": "cargo/edition-2024"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Cargo.toml"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "No CI job checks the MSRV Fix: Add an `msrv` job."
+          },
+          "ruleId": "ci/msrv-job"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Cargo.toml"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "No schedule trigger Fix: Add a cron trigger."
+          },
+          "ruleId": "ci/scheduled"
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/kerryhatcher/rusty-dev",
+          "name": "bessemer",
+          "rules": [
+            {
+              "help": {
+                "text": "Set `edition = \"2024\"`."
+              },
+              "helpUri": "https://example.test/cargo/edition-2024.md",
+              "id": "cargo/edition-2024",
+              "name": "cargo/edition-2024",
+              "shortDescription": {
+                "text": "cargo/edition-2024"
+              }
+            },
+            {
+              "help": {
+                "text": "Add an `msrv` job."
+              },
+              "helpUri": "https://example.test/ci/msrv-job.md",
+              "id": "ci/msrv-job",
+              "name": "ci/msrv-job",
+              "shortDescription": {
+                "text": "ci/msrv-job"
+              }
+            },
+            {
+              "help": {
+                "text": "Add a cron trigger."
+              },
+              "helpUri": "https://example.test/ci/scheduled.md",
+              "id": "ci/scheduled",
+              "name": "ci/scheduled",
+              "shortDescription": {
+                "text": "ci/scheduled"
+              }
+            }
+          ],
+          "version": "0.1.0"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

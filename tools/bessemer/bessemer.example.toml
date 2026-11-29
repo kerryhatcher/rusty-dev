@@ -1,0 +1,20 @@
+# bessemer.toml: put this file in the project root.
+
+# Maturity level to enforce: 1 (Baseline), 2 (Hardened), or 3 (Enterprise).
+# Rules at or below this level can fail the check. Rules above it are advice only.
+target-level = 2
+
+# When the exit code is 1: "error" (default), "warn", or "never".
+fail-on = "error"
+
+# "auto" detects the type. Other values: library, cli-tui, gui, wasm-ui, web-api, embedded.
+project-type = "auto"
+
+# Change the severity of a rule: off, info, warn, or error.
+[rules]
+"ci/msrv-job" = "warn"
+"supply-chain/vet" = "off"
+
+# Exempt a rule. The reason is required and appears in the report.
+[exempt]
+"governance/codeowners" = "Solo maintainer"

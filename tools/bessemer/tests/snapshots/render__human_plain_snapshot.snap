@@ -1,0 +1,36 @@
+---
+source: tests/render.rs
+expression: out
+---
+bessemer  /work/demo  (type: cli-tui)
+Level reached: 0 of 3   Target: 2   Gate: FAILED
+
+  L1 Baseline    █████░░░░░  1/2  50%
+  L2 Hardened    ░░░░░░░░░░  0/1  0%
+  L3 Enterprise  ░░░░░░░░░░  0/1  0%
+
+L1 Baseline
+  ✗ error cargo/edition-2024
+      edition is 2021
+      at:    Cargo.toml:4
+      fix:   Set `edition = "2024"`.
+      guide: https://example.test/cargo/edition-2024.md
+
+L2 Hardened
+  ✗ warn  ci/msrv-job
+      No CI job checks the MSRV
+      fix:   Add an `msrv` job.
+      guide: https://example.test/ci/msrv-job.md
+
+L3 Enterprise
+  ✗ info  ci/scheduled
+      No schedule trigger
+      fix:   Add a cron trigger.
+      guide: https://example.test/ci/scheduled.md
+
+Not counted
+  skipped supply-chain/vet  (not checked)
+  exempt  governance/codeowners  (solo maintainer)
+
+Summary: 1 passed, 3 failed (1 error, 1 warn, 1 info), 1 skipped, 1 exempt
+Gate: 1 failing rule(s) at or above the fail-on threshold; level 0 reached, target 2

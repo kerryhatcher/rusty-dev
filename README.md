@@ -37,6 +37,13 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 - [Web API services](web-api.md) — HTTP frameworks, middleware limits, RFC 9457 errors, SQLx offline builds, and containers
 - [Embedded applications](embedded.md) — `no_std` HALs, ESP32 and AVR targets, Embassy and RTIC, memory safety, and firmware testing
 
+## Checker tool
+
+[`tools/bessemer`](tools/bessemer/README.md) is a command-line tool that checks
+a Rust project against these guides. It gives a maturity level (L1 to L3), a
+terminal report, and JSON, SARIF, and Markdown reports for CI and AI agents.
+A `bessemer.toml` file sets the level that CI must enforce.
+
 ## Agent skills
 
 You can install these guides as [skills.sh](https://skills.sh/) agent skills:
