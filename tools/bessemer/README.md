@@ -156,27 +156,51 @@ level for everyone. Do not pass `--target-level` in CI: a command-line value
 replaces the file.
 
 ```yaml
-# .github/workflows/maturity.yml (one job)
+# .github/workflows/maturity.yml
+name: Maturity
+
+on:
+  pull_request:
+
+# Read-only by default. Only the job below gets more.
 permissions:
   contents: read
-  security-events: write   # to upload SARIF; code scanning must be enabled
-steps:
-  - run: cargo install bessemer --locked
-  - run: bessemer --format sarif -o bessemer.sarif -o bessemer.md
-  - uses: github/codeql-action/upload-sarif@<full commit SHA>
-    if: always()
-    with:
-      sarif_file: bessemer.sarif
-  - uses: actions/upload-artifact@<full commit SHA>
-    if: always()
-    with:
-      name: bessemer-report
-      path: bessemer.md
+
+jobs:
+  bessemer:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read            # needed to upload SARIF in a private repository
+      security-events: write   # upload SARIF; code scanning must be enabled
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - run: cargo install bessemer --locked
+      - run: bessemer --format sarif -o bessemer.sarif -o bessemer.md
+      - uses: github/codeql-action/upload-sarif@<full commit SHA>
+        if: always()
+        with:
+          sarif_file: bessemer.sarif
+      - uses: actions/upload-artifact@<full commit SHA>
+        if: always()
+        with:
+          name: bessemer-report
+          path: bessemer.md
 ```
 
-Run it from the repository root. SARIF paths are relative to the folder that
-you check, and code scanning reads them from the repository root. The upload
-fails if code scanning is not enabled for the repository.
+The job checks out the repository first, because `bessemer` reads the files
+in the working folder. Run it from the repository root. SARIF paths are
+relative to the folder that you check, and code scanning reads them from the
+repository root. The upload fails if code scanning is not enabled for the
+repository. Keep `permissions: contents: read` at the top of the workflow:
+the `ci/permissions-read` rule reads only the top-level permissions.
+Replace each `<full commit SHA>` with the full commit SHA of the release that
+you choose. The `ci/actions-pinned` rule fails on a tag.
 
 ### Give the findings to an AI agent
 

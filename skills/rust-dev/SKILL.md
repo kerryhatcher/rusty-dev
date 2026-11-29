@@ -171,24 +171,44 @@ fail-on = "error"         # "error", "warn", or "never"
 
 By default, a rule at or below `target-level` has severity `error`, and a rule above it has severity `info`: it shows in the report but does not fail the check. A `[rules]` entry replaces that default in either direction. With `fail-on = "error"`, a rule that you set to `warn` or `off` does not fail the gate.
 
-Add it to the CI workflow. Do not pass `--target-level` in CI: a command-line value replaces the level in `bessemer.toml`. Save the reports so that people and agents can read them. SARIF paths are relative to the folder that you check, so run the step from the repository root. The job needs `security-events: write` to upload SARIF, and the repository must have code scanning enabled:
+Add it as a CI job. Do not pass `--target-level` in CI: a command-line value replaces the level in `bessemer.toml`. The job must check out the repository first, because `bessemer` reads the files in the working folder. Run it from the repository root, because SARIF paths are relative to the folder that you check. Keep `permissions: contents: read` at the top of the workflow (the `ci/permissions-read` rule reads only top-level permissions) and give the job `security-events: write`. Add `actions: read` for a private repository. The repository must have code scanning enabled. Replace each `<full commit SHA>` with the full commit SHA of the release that you choose, because the `ci/actions-pinned` rule fails on a tag. Save the reports so that people and agents can read them:
 
 ```yaml
+# .github/workflows/maturity.yml
+name: Maturity
+
+on:
+  pull_request:
+
+# Read-only by default. Only the job below gets more.
 permissions:
   contents: read
-  security-events: write
-steps:
-  - run: cargo install bessemer --locked
-  - run: bessemer --format sarif -o bessemer.sarif -o bessemer.md
-  - uses: github/codeql-action/upload-sarif@<full commit SHA>
-    if: always()
-    with:
-      sarif_file: bessemer.sarif
-  - uses: actions/upload-artifact@<full commit SHA>
-    if: always()
-    with:
-      name: bessemer-report
-      path: bessemer.md
+
+jobs:
+  bessemer:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read            # needed to upload SARIF in a private repository
+      security-events: write   # upload SARIF; code scanning must be enabled
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - run: cargo install bessemer --locked
+      - run: bessemer --format sarif -o bessemer.sarif -o bessemer.md
+      - uses: github/codeql-action/upload-sarif@<full commit SHA>
+        if: always()
+        with:
+          sarif_file: bessemer.sarif
+      - uses: actions/upload-artifact@<full commit SHA>
+        if: always()
+        with:
+          name: bessemer-report
+          path: bessemer.md
 ```
 
 Keyword checks show that a control is present, not that it works. The tool cannot see GitHub settings, such as branch rules. Source and full options: [`tools/bessemer`](https://github.com/kerryhatcher/rusty-dev/tree/main/tools/bessemer).
