@@ -143,7 +143,7 @@ fn use_color(cli: &Cli) -> bool {
 }
 
 fn format_from_extension(path: &Path) -> Format {
-    match path.extension().and_then(|e| e.to_str()) {
+    match path.extension().and_then(std::ffi::OsStr::to_str) {
         Some("json") => Format::Json,
         Some("sarif") => Format::Sarif,
         Some("md" | "markdown") => Format::Markdown,
