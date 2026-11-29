@@ -9,6 +9,7 @@ use crate::rule::{Finding, ProjectType, Status, Tier};
 pub mod human;
 pub mod json;
 pub mod markdown;
+pub mod sarif;
 
 /// Schema version of the JSON report.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -93,6 +94,8 @@ pub enum Format {
     Json,
     /// Markdown, without colour.
     Markdown,
+    /// SARIF 2.1.0 for code scanning.
+    Sarif,
 }
 
 /// Render the report in `format`. `color` only affects `Human`.
@@ -102,6 +105,7 @@ pub fn render(report: &Report, format: Format, color: bool) -> String {
         Format::Human => human::render(report, color),
         Format::Json => json::render(report),
         Format::Markdown => markdown::render(report),
+        Format::Sarif => sarif::render(report),
     }
 }
 

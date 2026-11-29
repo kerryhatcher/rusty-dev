@@ -43,3 +43,65 @@ fn markdown_snapshot() {
     assert!(!out.contains('\u{1b}'), "markdown never has ANSI codes");
     insta::assert_snapshot!(out);
 }
+
+fn sarif() -> serde_json::Value {
+    serde_json::from_str(&render(&common::sample_report(), Format::Sarif, false)).unwrap()
+}
+
+#[test]
+fn sarif_has_version_and_schema() {
+    let v = sarif();
+    assert_eq!(v["version"], "2.1.0");
+    assert!(v["$schema"].as_str().unwrap().contains("sarif"));
+    assert_eq!(v["runs"][0]["tool"]["driver"]["name"], "rusty-check");
+}
+
+#[test]
+fn sarif_maps_severity_levels() {
+    let v = sarif();
+    let results = v["runs"][0]["results"].as_array().unwrap();
+    let level = |id: &str| results.iter().find(|r| r["ruleId"] == id).unwrap()["level"].clone();
+    assert_eq!(level("cargo/edition-2024"), "error");
+    assert_eq!(level("ci/msrv-job"), "warning");
+    assert_eq!(level("ci/scheduled"), "note");
+}
+
+#[test]
+fn sarif_omits_passing_skipped_and_exempt() {
+    let v = sarif();
+    let results = v["runs"][0]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 3);
+    let rules = v["runs"][0]["tool"]["driver"]["rules"].as_array().unwrap();
+    assert_eq!(rules.len(), 3);
+    assert!(
+        rules[0]["helpUri"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://")
+    );
+}
+
+#[test]
+fn sarif_locations() {
+    let v = sarif();
+    let results = v["runs"][0]["results"].as_array().unwrap();
+    let r = results
+        .iter()
+        .find(|r| r["ruleId"] == "cargo/edition-2024")
+        .unwrap();
+    let loc = &r["locations"][0]["physicalLocation"];
+    assert_eq!(loc["artifactLocation"]["uri"], "Cargo.toml");
+    assert_eq!(loc["region"]["startLine"], 4);
+    let r = results
+        .iter()
+        .find(|r| r["ruleId"] == "ci/msrv-job")
+        .unwrap();
+    let loc = &r["locations"][0]["physicalLocation"];
+    assert_eq!(loc["artifactLocation"]["uri"], "Cargo.toml");
+    assert!(loc.get("region").is_none());
+}
+
+#[test]
+fn sarif_snapshot() {
+    insta::assert_snapshot!(render(&common::sample_report(), Format::Sarif, false));
+}
