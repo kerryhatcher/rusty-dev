@@ -1,5 +1,6 @@
 //! The rule catalogue.
 
+pub mod app_types;
 pub mod cargo;
 pub mod ci;
 pub mod governance;

@@ -1,0 +1,410 @@
+//! Rules for each project type (CLI/TUI, GUI, WASM UI, web API, embedded).
+
+use std::path::Path;
+
+use toml::Value;
+
+use super::{any_file, check, get};
+use crate::project::Project;
+use crate::rule::{FnRule, Outcome, ProjectType, Tier};
+
+/// Rules of this area.
+#[must_use]
+pub fn rules() -> Vec<FnRule> {
+    const CLI: &[ProjectType] = &[ProjectType::CliTui];
+    const GUI: &[ProjectType] = &[ProjectType::Gui];
+    const WASM: &[ProjectType] = &[ProjectType::WasmUi];
+    const API: &[ProjectType] = &[ProjectType::WebApi];
+    const EMB: &[ProjectType] = &[ProjectType::Embedded];
+    vec![
+        FnRule::new("cli/clap-derive", Tier::L1, "cli-tui.md", clap_derive).only(CLI),
+        FnRule::new("cli/dist", Tier::L3, "cli-tui.md", dist).only(CLI),
+        FnRule::new("gui/code-signing", Tier::L3, "desktop-gui.md", code_signing).only(GUI),
+        FnRule::new("wasm/csp", Tier::L2, "web-ui-wasm.md", csp).only(WASM),
+        FnRule::new(
+            "wasm/release-profile",
+            Tier::L2,
+            "web-ui-wasm.md",
+            wasm_release_profile,
+        )
+        .only(WASM),
+        FnRule::new(
+            "web-api/error-rfc9457",
+            Tier::L2,
+            "web-api.md",
+            error_rfc9457,
+        )
+        .only(API),
+        FnRule::new("web-api/sqlx-offline", Tier::L2, "web-api.md", sqlx_offline).only(API),
+        FnRule::new("web-api/dockerfile", Tier::L2, "web-api.md", dockerfile).only(API),
+        FnRule::new("embedded/no-std", Tier::L1, "embedded.md", no_std).only(EMB),
+        FnRule::new("embedded/probe-rs", Tier::L2, "embedded.md", probe_rs).only(EMB),
+    ]
+}
+
+/// The dependency entry for `name`, resolved through workspace inheritance.
+fn dependency<'a>(p: &'a Project, name: &str) -> Option<&'a Value> {
+    let ws = p
+        .manifest
+        .as_ref()
+        .and_then(|m| get(m, &["workspace", "dependencies", name]));
+    for (_, m) in p.all_manifests() {
+        for table in ["dependencies", "dev-dependencies", "build-dependencies"] {
+            if let Some(v) = get(m, &[table, name]) {
+                let inherits = v.get("workspace") == Some(&Value::Boolean(true));
+                return if inherits { ws.or(Some(v)) } else { Some(v) };
+            }
+        }
+    }
+    ws
+}
+
+/// True when any text file under the project (not `target`, `.git`, `node_modules`) contains `needle`.
+fn project_contains(p: &Project, needle: &str) -> bool {
+    fn walk(dir: &Path, needle: &str, depth: u32) -> bool {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        for e in rd.filter_map(Result::ok) {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if depth > 0
+                    && !matches!(name.as_str(), "target" | ".git" | "node_modules" | "dist")
+                    && walk(&path, needle, depth - 1)
+                {
+                    return true;
+                }
+            } else if path.metadata().is_ok_and(|m| m.len() < 1_000_000)
+                && std::fs::read_to_string(&path).is_ok_and(|t| t.contains(needle))
+            {
+                return true;
+            }
+        }
+        false
+    }
+    walk(&p.root, needle, 8)
+}
+
+fn clap_derive(p: &Project) -> Outcome {
+    let Some(dep) = dependency(p, "clap") else {
+        return Outcome::Skipped("clap is not a dependency".to_string());
+    };
+    let has_derive = dep
+        .get("features")
+        .and_then(Value::as_array)
+        .is_some_and(|f| f.iter().any(|x| x.as_str() == Some("derive")));
+    check(
+        has_derive,
+        "clap does not use the `derive` feature",
+        "Use `clap = { version = \"4\", features = [\"derive\"] }` and `#[derive(Parser)]`.",
+    )
+}
+
+fn dist(p: &Project) -> Outcome {
+    let in_manifest = p.all_manifests().into_iter().any(|(_, m)| {
+        get(m, &["workspace", "metadata", "dist"]).is_some()
+            || get(m, &["package", "metadata", "dist"]).is_some()
+    });
+    if in_manifest {
+        return Outcome::Pass;
+    }
+    any_file(
+        p,
+        &["dist-workspace.toml", "dist.toml"],
+        "cargo-dist is not set up",
+        "Run `dist init` to create the release configuration.",
+    )
+}
+
+fn code_signing(p: &Project) -> Outcome {
+    let t = p.workflow_text().to_lowercase();
+    check(
+        [
+            "codesign",
+            "signtool",
+            "notarytool",
+            "apple_certificate",
+            "trusted-signing",
+        ]
+        .iter()
+        .any(|k| t.contains(k)),
+        "No workflow signs the application",
+        "Sign macOS builds with `codesign` and notarize them. Sign Windows builds with `signtool`.",
+    )
+}
+
+fn csp(p: &Project) -> Outcome {
+    check(
+        project_contains(p, "Content-Security-Policy"),
+        "No Content-Security-Policy is set",
+        "Send a Content-Security-Policy header that allows `'wasm-unsafe-eval'` only for WASM.",
+    )
+}
+
+fn wasm_release_profile(p: &Project) -> Outcome {
+    let level = p
+        .manifest
+        .as_ref()
+        .and_then(|m| get(m, &["profile", "release", "opt-level"]))
+        .and_then(Value::as_str);
+    check(
+        matches!(level, Some("s" | "z")),
+        "[profile.release] opt-level is not \"s\" or \"z\"",
+        "Set `opt-level = \"z\"` in [profile.release] to reduce the bundle size.",
+    )
+}
+
+fn error_rfc9457(p: &Project) -> Outcome {
+    check(
+        project_contains(p, "problem+json") || project_contains(p, "problem_details"),
+        "Errors do not use RFC 9457 Problem Details",
+        "Return errors as `application/problem+json`.",
+    )
+}
+
+fn sqlx_offline(p: &Project) -> Outcome {
+    if dependency(p, "sqlx").is_none() {
+        return Outcome::Skipped("sqlx is not a dependency".to_string());
+    }
+    check(
+        p.root.join(".sqlx").is_dir(),
+        ".sqlx directory is missing",
+        "Run `cargo sqlx prepare` and commit the `.sqlx` directory.",
+    )
+}
+
+fn dockerfile(p: &Project) -> Outcome {
+    any_file(
+        p,
+        &["Dockerfile", "Containerfile"],
+        "Dockerfile is missing",
+        "Add a multi-stage Dockerfile that pins base images by digest.",
+    )
+}
+
+fn no_std(p: &Project) -> Outcome {
+    let found = p.all_manifests().into_iter().any(|(path, _)| {
+        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        ["src/main.rs", "src/lib.rs"].iter().any(|f| {
+            std::fs::read_to_string(p.root.join(&dir).join(f))
+                .is_ok_and(|t| t.contains("#![no_std]"))
+        })
+    });
+    check(
+        found,
+        "No crate uses #![no_std]",
+        "Add `#![no_std]` to the firmware crate root.",
+    )
+}
+
+fn probe_rs(p: &Project) -> Outcome {
+    if p.exists("Embed.toml") {
+        return Outcome::Pass;
+    }
+    let cfg = p.read(".cargo/config.toml").unwrap_or_default();
+    check(
+        cfg.contains("probe-rs"),
+        "probe-rs is not set as the runner",
+        "Set `runner = \"probe-rs run --chip <CHIP>\"` in .cargo/config.toml.",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rule::Rule;
+    use crate::testutil::{failure, passes, project};
+
+    type Files = &'static [(&'static str, &'static str)];
+    type Case = (&'static str, fn(&Project) -> Outcome, Files, Files);
+
+    fn run(cases: &[Case]) {
+        for (name, rule, ok, bad) in cases {
+            let (_d, p) = project(ok);
+            assert!(
+                passes(&rule(&p)),
+                "{name}: expected pass, got {:?}",
+                rule(&p)
+            );
+            let (_d, p) = project(bad);
+            let (msg, fix) = failure(&rule(&p));
+            assert_ne!(msg, "", "{name}");
+            assert_ne!(fix, "", "{name}");
+        }
+    }
+
+    const PKG: &str = "[package]\nname=\"x\"\n";
+
+    #[test]
+    fn cli_rules() {
+        run(&[
+            (
+                "clap",
+                clap_derive,
+                &[(
+                    "Cargo.toml",
+                    "[package]\nname=\"x\"\n[dependencies]\nclap = { version = \"4\", features = [\"derive\"] }\n",
+                )],
+                &[(
+                    "Cargo.toml",
+                    "[package]\nname=\"x\"\n[dependencies]\nclap = \"4\"\n",
+                )],
+            ),
+            ("dist-file", dist, &[("dist-workspace.toml", "")], &[]),
+            (
+                "dist-meta",
+                dist,
+                &[(
+                    "Cargo.toml",
+                    "[package]\nname=\"x\"\n[package.metadata.dist]\nci=\"github\"\n",
+                )],
+                &[],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn clap_derive_via_workspace_dependency() {
+        let (_d, p) = project(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers=[\"a\"]\n[workspace.dependencies]\nclap = { version = \"4\", features = [\"derive\"] }\n",
+            ),
+            (
+                "a/Cargo.toml",
+                "[package]\nname=\"a\"\n[dependencies]\nclap.workspace = true\n",
+            ),
+        ]);
+        assert!(passes(&clap_derive(&p)));
+    }
+
+    #[test]
+    fn clap_derive_skipped_without_clap() {
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            "[package]\nname=\"x\"\n[dependencies]\nratatui = \"0.30\"\n",
+        )]);
+        assert!(matches!(clap_derive(&p), Outcome::Skipped(_)));
+    }
+
+    #[test]
+    fn wasm_rules() {
+        run(&[
+            (
+                "csp",
+                csp,
+                &[(
+                    "index.html",
+                    "<meta http-equiv=\"Content-Security-Policy\" content=\"x\">",
+                )],
+                &[("index.html", "<html></html>")],
+            ),
+            (
+                "opt-z",
+                wasm_release_profile,
+                &[(
+                    "Cargo.toml",
+                    "[package]\nname=\"x\"\n[profile.release]\nopt-level = \"z\"\n",
+                )],
+                &[("Cargo.toml", PKG)],
+            ),
+            (
+                "opt-s",
+                wasm_release_profile,
+                &[(
+                    "Cargo.toml",
+                    "[package]\nname=\"x\"\n[profile.release]\nopt-level = \"s\"\n",
+                )],
+                &[],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn web_api_rules() {
+        run(&[
+            (
+                "problem",
+                error_rfc9457,
+                &[(
+                    "src/lib.rs",
+                    "const T: &str = \"application/problem+json\";",
+                )],
+                &[("src/lib.rs", "")],
+            ),
+            ("docker", dockerfile, &[("Dockerfile", "FROM scratch")], &[]),
+            (
+                "sqlx",
+                sqlx_offline,
+                &[
+                    (
+                        "Cargo.toml",
+                        "[package]\nname=\"x\"\n[dependencies]\nsqlx = \"0.8\"\n",
+                    ),
+                    (".sqlx/query-a.json", "{}"),
+                ],
+                &[(
+                    "Cargo.toml",
+                    "[package]\nname=\"x\"\n[dependencies]\nsqlx = \"0.8\"\n",
+                )],
+            ),
+        ]);
+        let (_d, p) = project(&[]);
+        assert!(matches!(sqlx_offline(&p), Outcome::Skipped(_)));
+    }
+
+    #[test]
+    fn embedded_rules() {
+        run(&[
+            (
+                "no-std",
+                no_std,
+                &[("src/main.rs", "#![no_std]\n#![no_main]\n")],
+                &[("src/main.rs", "fn main(){}")],
+            ),
+            ("probe-file", probe_rs, &[("Embed.toml", "")], &[]),
+            (
+                "probe-runner",
+                probe_rs,
+                &[(
+                    ".cargo/config.toml",
+                    "[target.thumbv7em-none-eabihf]\nrunner = \"probe-rs run --chip X\"\n",
+                )],
+                &[(".cargo/config.toml", "[build]\n")],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn gui_rules() {
+        run(&[(
+            "sign",
+            code_signing,
+            &[(".github/workflows/r.yml", "run: codesign --sign X app")],
+            &[(".github/workflows/r.yml", "on: push")],
+        )]);
+    }
+
+    #[test]
+    fn each_rule_is_scoped_to_one_type() {
+        for r in rules() {
+            assert_eq!(r.applies_to().len(), 1, "{}", r.id());
+        }
+    }
+
+    #[test]
+    fn cli_rules_omitted_for_web_api_project() {
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            "[package]\nname=\"x\"\n[dependencies]\naxum = \"0.8\"\n",
+        )]);
+        let rules: Vec<Box<dyn Rule>> = rules()
+            .into_iter()
+            .map(|r| Box::new(r) as Box<dyn Rule>)
+            .collect();
+        let report = crate::engine::evaluate(&p, &rules, &crate::config::Config::default());
+        assert!(report.findings.iter().all(|f| !f.id.starts_with("cli/")));
+        assert!(report.findings.iter().any(|f| f.id.starts_with("web-api/")));
+    }
+}
