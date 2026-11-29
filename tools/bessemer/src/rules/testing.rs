@@ -59,10 +59,15 @@ pub(crate) fn rs_has_tests(dir: &Path, depth: u32) -> bool {
 fn tests_dir(p: &Project) -> Outcome {
     let mut dirs = vec![std::path::PathBuf::new()];
     dirs.extend(p.members.iter().map(|m| m.dir.clone()));
-    let found = dirs.iter().any(|d| {
-        let base = p.root.join(d);
-        base.join("tests").is_dir() || rs_has_tests(&base.join("src"), 8)
-    });
+    let configured = crate::project::target_files(p)
+        .tests
+        .iter()
+        .any(|f| p.root.join(f).is_file());
+    let found = configured
+        || dirs.iter().any(|d| {
+            let base = p.root.join(d);
+            base.join("tests").is_dir() || rs_has_tests(&base.join("src"), 8)
+        });
     if found {
         Outcome::Pass
     } else {
@@ -140,6 +145,19 @@ mod tests {
             ("Cargo.toml", "[workspace]\nmembers=[\"a\"]\n"),
             ("a/Cargo.toml", "[package]\nname=\"a\"\n"),
             ("a/src/lib.rs", "#[test]\nfn t() {}"),
+        ]);
+        assert!(passes(&tests_dir(&p)));
+    }
+
+    #[test]
+    fn tests_dir_includes_configured_test_targets() {
+        let (_d, p) = project(&[
+            (
+                "Cargo.toml",
+                "[package]\nname=\"x\"\n[[test]]\nname = \"smoke\"\npath = \"integration/smoke.rs\"\n",
+            ),
+            ("integration/smoke.rs", "fn main() {}"),
+            ("src/lib.rs", "pub fn f() {}"),
         ]);
         assert!(passes(&tests_dir(&p)));
     }

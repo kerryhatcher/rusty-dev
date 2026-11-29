@@ -4,6 +4,25 @@ use std::fmt::Write as _;
 
 use super::{Report, failures, location, severity_word, type_word};
 
+/// An inline code span that is safe inside a table cell: backtick runs in the text get a longer
+/// fence, and `|` is escaped.
+fn code_span(s: &str) -> String {
+    let text = s.replace('\n', " ");
+    let mut longest = 0;
+    let mut run = 0;
+    for ch in text.chars() {
+        run = if ch == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let fence = "`".repeat(longest + 1);
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{}{pad}{fence}", text.replace('|', "\\|"))
+}
+
 fn cell(s: &str) -> String {
     s.replace('|', "\\|").replace('\n', " ")
 }
@@ -67,7 +86,7 @@ pub fn render(report: &Report) -> String {
                 f.guide_url,
                 cell(&f.message),
                 cell(&f.fix),
-                location(f).map(|l| format!("`{l}`")).unwrap_or_default()
+                location(f).map(|l| code_span(&l)).unwrap_or_default()
             );
         }
     }

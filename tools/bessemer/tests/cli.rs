@@ -368,3 +368,44 @@ fn non_utf8_project_path_with_json_exits_2() {
     assert!(stderr(&a).contains("cannot serialize"), "{}", stderr(&a));
     assert_eq!(stdout(&a), "");
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn output_files_are_written_even_when_stdout_fails() {
+    let d = TempDir::new().unwrap();
+    let file = d.path().join("r.json");
+    let full = fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_bessemer"))
+        .arg(fixture("bad-l0"))
+        .arg("-o")
+        .arg(&file)
+        .stdout(full)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    serde_json::from_str::<serde_json::Value>(&fs::read_to_string(&file).unwrap()).unwrap();
+}
+
+#[test]
+fn closed_stdout_pipe_does_not_stop_output_files() {
+    let d = TempDir::new().unwrap();
+    let file = d.path().join("r.md");
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_bessemer"))
+        .arg(fixture("bad-l0"))
+        .arg("-o")
+        .arg(&file)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(1));
+    assert!(
+        fs::read_to_string(&file)
+            .unwrap()
+            .starts_with("# bessemer report")
+    );
+}

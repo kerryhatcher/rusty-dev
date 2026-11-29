@@ -1,6 +1,6 @@
 //! Rules for each project type (CLI/TUI, GUI, WASM UI, web API, embedded).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use toml::Value;
 
@@ -156,12 +156,35 @@ fn error_rfc9457(p: &Project) -> Outcome {
 }
 
 fn sqlx_offline(p: &Project) -> Outcome {
-    if dependency_values(p, "sqlx").is_empty() {
+    let root = p.manifest.as_ref();
+    let users: Vec<PathBuf> = p
+        .all_manifests()
+        .into_iter()
+        .filter(|(_, m)| {
+            m.contains_key("package") && crate::project::manifest_has_dependency(m, root, "sqlx")
+        })
+        .map(|(path, _)| path.parent().map(Path::to_path_buf).unwrap_or_default())
+        .collect();
+    if users.is_empty() {
         return Outcome::Skipped("sqlx is not a dependency".to_string());
     }
+    if p.root.join(".sqlx").is_dir() {
+        return Outcome::Pass; // A consolidated workspace cache.
+    }
+    let missing: Vec<String> = users
+        .iter()
+        .filter(|d| !p.root.join(d).join(".sqlx").is_dir())
+        .map(|d| {
+            if d.as_os_str().is_empty() {
+                ".".to_string()
+            } else {
+                d.to_string_lossy().replace('\\', "/")
+            }
+        })
+        .collect();
     check(
-        p.root.join(".sqlx").is_dir(),
-        ".sqlx directory is missing",
+        missing.is_empty(),
+        &format!(".sqlx directory is missing for: {}", missing.join(", ")),
         "Run `cargo sqlx prepare` and commit the `.sqlx` directory.",
     )
 }
@@ -175,20 +198,179 @@ fn dockerfile(p: &Project) -> Outcome {
     )
 }
 
-/// True when the source has `#![no_std]` or `#![cfg_attr(..., no_std)]`.
+/// A token of Rust source. Comments are dropped. String and character literals are one token.
+#[derive(Debug, PartialEq, Eq)]
+enum Tok {
+    Ident(String),
+    Punct(char),
+    Literal,
+}
+
+/// Split Rust source into tokens, skipping comments (also nested block comments).
+fn rust_tokens(text: &str) -> Vec<Tok> {
+    let c: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < c.len() {
+        let ch = c[i];
+        let next = c.get(i + 1).copied();
+        if ch.is_whitespace() {
+            i += 1;
+        } else if ch == '/' && next == Some('/') {
+            while i < c.len() && c[i] != '\n' {
+                i += 1;
+            }
+        } else if ch == '/' && next == Some('*') {
+            let mut depth = 1;
+            i += 2;
+            while i < c.len() && depth > 0 {
+                if c[i] == '/' && c.get(i + 1) == Some(&'*') {
+                    depth += 1;
+                    i += 2;
+                } else if c[i] == '*' && c.get(i + 1) == Some(&'/') {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+        } else if ch == '"'
+            || (ch == 'r' && matches!(next, Some('"' | '#')) && raw_string_start(&c, i).is_some())
+        {
+            let (hashes, body_start) = if ch == '"' {
+                (0, i + 1)
+            } else {
+                raw_string_start(&c, i).unwrap_or((0, i + 1))
+            };
+            i = body_start;
+            while i < c.len() {
+                if hashes == 0 && c[i] == '\\' {
+                    i += 2;
+                } else if c[i] == '"'
+                    && c[i + 1..]
+                        .iter()
+                        .take(hashes)
+                        .filter(|&&x| x == '#')
+                        .count()
+                        == hashes
+                {
+                    i += 1 + hashes;
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+            out.push(Tok::Literal);
+        } else if ch == '\'' {
+            // A character literal (`'x'`, `'\n'`) or a lifetime (`'a`).
+            if next == Some('\\') {
+                i += 2;
+                while i < c.len() && c[i] != '\'' {
+                    i += 1;
+                }
+                i += 1;
+                out.push(Tok::Literal);
+            } else if c.get(i + 2) == Some(&'\'') {
+                i += 3;
+                out.push(Tok::Literal);
+            } else {
+                out.push(Tok::Punct('\''));
+                i += 1;
+            }
+        } else if ch.is_alphanumeric() || ch == '_' {
+            let start = i;
+            while i < c.len() && (c[i].is_alphanumeric() || c[i] == '_') {
+                i += 1;
+            }
+            out.push(Tok::Ident(c[start..i].iter().collect()));
+        } else {
+            out.push(Tok::Punct(ch));
+            i += 1;
+        }
+    }
+    out
+}
+
+/// For a raw string starting at `c[i] == 'r'`, return the number of `#` and the index of the body.
+fn raw_string_start(c: &[char], i: usize) -> Option<(usize, usize)> {
+    let hashes = c[i + 1..].iter().take_while(|&&x| x == '#').count();
+    (c.get(i + 1 + hashes) == Some(&'"')).then_some((hashes, i + 2 + hashes))
+}
+
+/// The tokens inside each inner attribute `#![...]`.
+fn inner_attributes(tokens: &[Tok]) -> Vec<&[Tok]> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 2 < tokens.len() {
+        if tokens[i] == Tok::Punct('#')
+            && tokens[i + 1] == Tok::Punct('!')
+            && tokens[i + 2] == Tok::Punct('[')
+        {
+            let start = i + 3;
+            let mut depth = 1;
+            let mut j = start;
+            while j < tokens.len() && depth > 0 {
+                match tokens[j] {
+                    Tok::Punct('[' | '(' | '{') => depth += 1,
+                    Tok::Punct(']' | ')' | '}') => depth -= 1,
+                    _ => {}
+                }
+                j += 1;
+            }
+            if depth == 0 {
+                out.push(&tokens[start..j - 1]);
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// True when the attribute is `no_std`, or `cfg_attr(<condition>, ..., no_std, ...)`.
+fn is_no_std_attribute(attr: &[Tok]) -> bool {
+    let ident = |t: Option<&Tok>, name: &str| matches!(t, Some(Tok::Ident(s)) if s == name);
+    if attr.len() == 1 && ident(attr.first(), "no_std") {
+        return true;
+    }
+    if !(ident(attr.first(), "cfg_attr") && attr.get(1) == Some(&Tok::Punct('('))) {
+        return false;
+    }
+    let mut depth = 0;
+    let mut after_condition = false;
+    for (k, t) in attr.iter().enumerate().skip(1) {
+        match t {
+            Tok::Punct('(' | '[' | '{') => depth += 1,
+            Tok::Punct(')' | ']' | '}') => depth -= 1,
+            Tok::Punct(',') if depth == 1 => after_condition = true,
+            Tok::Ident(s)
+                if depth == 1
+                    && after_condition
+                    && s == "no_std"
+                    && matches!(attr.get(k - 1), Some(Tok::Punct(',')))
+                    && matches!(attr.get(k + 1), Some(Tok::Punct(',' | ')'))) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// True when the source has `#![no_std]` or `#![cfg_attr(..., no_std)]` as an inner attribute.
 fn declares_no_std(text: &str) -> bool {
-    text.lines()
-        .map(str::trim_start)
-        .any(|l| l.starts_with("#![") && l.contains("no_std"))
+    let tokens = rust_tokens(text);
+    inner_attributes(&tokens)
+        .into_iter()
+        .any(is_no_std_attribute)
 }
 
 fn no_std(p: &Project) -> Outcome {
-    let found = p.all_manifests().into_iter().any(|(path, _)| {
-        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-        ["src/main.rs", "src/lib.rs"].iter().any(|f| {
-            crate::project::read_small_text(&p.root.join(&dir).join(f))
-                .is_some_and(|t| declares_no_std(&t))
-        })
+    let targets = crate::project::target_files(p);
+    let found = targets.lib.iter().chain(&targets.bins).any(|f| {
+        crate::project::read_small_text(&p.root.join(f)).is_some_and(|t| declares_no_std(&t))
     });
     check(
         found,
@@ -477,5 +659,71 @@ mod tests {
             "[package]\nname=\"x\"\n[workspace]\n[workspace.dependencies]\nsqlx = \"0.8\"\n",
         )]);
         assert!(matches!(sqlx_offline(&p), Outcome::Skipped(_)));
+    }
+
+    #[test]
+    fn no_std_reads_complete_attributes() {
+        let ok = [
+            "#![no_std]\n",
+            "#![cfg_attr(not(test), no_std)]\n",
+            "#![cfg_attr(\n    not(feature = \"std\"),\n    no_std\n)]\n",
+            "//! docs\n\n#![no_std]\n",
+        ];
+        for src in ok {
+            let (_d, p) = project(&[("src/lib.rs", src)]);
+            assert!(passes(&no_std(&p)), "{src}");
+        }
+        let bad = [
+            "#![doc = \"no_std\"]\n",
+            "// #![no_std]\n",
+            "/* #![no_std] */\n",
+            "const S: &str = \"#![no_std]\";\n",
+            "#![cfg_attr(feature = \"no_std\", allow(dead_code))]\n",
+        ];
+        for src in bad {
+            let (_d, p) = project(&[("src/lib.rs", src)]);
+            assert!(!passes(&no_std(&p)), "{src}");
+        }
+    }
+
+    #[test]
+    fn no_std_checks_configured_crate_roots() {
+        let (_d, p) = project(&[
+            (
+                "Cargo.toml",
+                "[package]\nname=\"x\"\n[lib]\npath = \"firmware.rs\"\n",
+            ),
+            ("firmware.rs", "#![no_std]\n"),
+        ]);
+        assert!(passes(&no_std(&p)));
+        let (_d, p) = project(&[("src/bin/app.rs", "#![no_std]\n#![no_main]\n")]);
+        assert!(passes(&no_std(&p)));
+    }
+
+    #[test]
+    fn sqlx_offline_accepts_package_local_metadata() {
+        let root = "[workspace]\nmembers = [\"api\", \"web\"]\n";
+        let api = "[package]\nname=\"api\"\n[dependencies]\nsqlx = \"0.8\"\n";
+        let web = "[package]\nname=\"web\"\n";
+        let (_d, p) = project(&[
+            ("Cargo.toml", root),
+            ("api/Cargo.toml", api),
+            ("web/Cargo.toml", web),
+            ("api/.sqlx/query-a.json", "{}"),
+        ]);
+        assert!(passes(&sqlx_offline(&p)));
+        let (_d, p) = project(&[
+            ("Cargo.toml", root),
+            ("api/Cargo.toml", api),
+            ("web/Cargo.toml", web),
+        ]);
+        assert!(failure(&sqlx_offline(&p)).0.contains("api"));
+        let (_d, p) = project(&[
+            ("Cargo.toml", root),
+            ("api/Cargo.toml", api),
+            ("web/Cargo.toml", web),
+            (".sqlx/query-a.json", "{}"),
+        ]);
+        assert!(passes(&sqlx_offline(&p)));
     }
 }

@@ -60,17 +60,35 @@ fn deny_toml(p: &Project) -> Outcome {
     }
 }
 
+/// True when the configured age is a positive duration (`"7 days"`, `"1 week"`, `7`).
+fn is_positive_age(v: &toml::Value) -> bool {
+    match v {
+        toml::Value::Integer(n) => *n > 0,
+        toml::Value::String(s) => {
+            let digits: String = s.trim().chars().take_while(char::is_ascii_digit).collect();
+            digits.parse::<u64>().is_ok_and(|n| n > 0)
+        }
+        _ => false,
+    }
+}
+
 fn min_publish_age(p: &Project) -> Outcome {
-    let set = p
+    let fix = "Add `[registry]` with `global-min-publish-age = \"7 days\"` to .cargo/config.toml.";
+    match p
         .cargo_config
         .as_ref()
         .and_then(|c| get(c, &["registry", "global-min-publish-age"]))
-        .is_some();
-    check(
-        set,
-        ".cargo/config.toml does not set registry.global-min-publish-age",
-        "Add `[registry]` with `global-min-publish-age = \"7 days\"` to .cargo/config.toml.",
-    )
+    {
+        None => Outcome::fail(
+            ".cargo/config.toml does not set registry.global-min-publish-age",
+            fix,
+        ),
+        Some(v) if is_positive_age(v) => Outcome::Pass,
+        Some(_) => Outcome::fail(
+            "registry.global-min-publish-age is not a positive duration, so it sets no minimum age",
+            fix,
+        ),
+    }
 }
 
 fn dependabot(p: &Project) -> Outcome {
@@ -185,5 +203,18 @@ mod tests {
     fn dependabot_accepts_yaml_extension() {
         let (_d, p) = project(&[(".github/dependabot.yaml", "cooldown:\n")]);
         assert!(passes(&dependabot(&p)));
+    }
+
+    #[test]
+    fn min_publish_age_must_be_positive() {
+        let cfg = |v: &str| format!("[registry]\nglobal-min-publish-age = {v}\n");
+        for ok in ["\"7 days\"", "\"1 week\"", "\"24 hours\""] {
+            let (_d, p) = project(&[(".cargo/config.toml", &cfg(ok))]);
+            assert!(passes(&min_publish_age(&p)), "{ok}");
+        }
+        for bad in ["\"0\"", "\"0 days\"", "0", "\"\"", "false"] {
+            let (_d, p) = project(&[(".cargo/config.toml", &cfg(bad))]);
+            assert!(!passes(&min_publish_age(&p)), "{bad}");
+        }
     }
 }

@@ -50,13 +50,13 @@ fn pinned(p: &Project) -> Outcome {
 }
 
 fn has_bin(p: &Project) -> bool {
-    p.all_manifests().into_iter().any(|(path, m)| {
-        let dir = path
-            .parent()
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or_default();
-        m.contains_key("bin") || p.root.join(dir).join("src/main.rs").is_file()
-    })
+    p.all_manifests()
+        .into_iter()
+        .any(|(_, m)| m.contains_key("bin"))
+        || crate::project::target_files(p)
+            .bins
+            .iter()
+            .any(|f| p.root.join(f).is_file())
 }
 
 fn lockfile(p: &Project) -> Outcome {
@@ -103,6 +103,19 @@ mod tests {
     #[test]
     fn lockfile_skipped_for_libraries() {
         let (_d, p) = project(&[("src/lib.rs", "")]);
+        assert!(matches!(lockfile(&p), Outcome::Skipped(_)));
+    }
+
+    #[test]
+    fn lockfile_required_for_src_bin_binaries() {
+        let (_d, p) = project(&[("src/bin/tool.rs", "fn main(){}")]);
+        assert!(failure(&lockfile(&p)).0.contains("Cargo.lock"));
+        let (_d, p) = project(&[("src/bin/tool.rs", "fn main(){}"), ("Cargo.lock", "")]);
+        assert!(passes(&lockfile(&p)));
+        let (_d, p) = project(&[
+            ("Cargo.toml", "[package]\nname=\"x\"\nautobins = false\n"),
+            ("src/bin/tool.rs", "fn main(){}"),
+        ]);
         assert!(matches!(lockfile(&p), Outcome::Skipped(_)));
     }
 }

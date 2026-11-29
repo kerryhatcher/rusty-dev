@@ -179,54 +179,110 @@ fn read_toml(root: &Path, rel: &str, errors: &mut Vec<(PathBuf, String)>) -> Opt
     }
 }
 
-/// Match `name` against a glob pattern: `*`, `?`, and `[...]` classes (ranges and `!`/`^` negation).
-fn wildcard_match(pattern: &str, name: &str) -> bool {
-    fn class_end(p: &[char]) -> Option<usize> {
-        // `p[0]` is `[`. Return the index of the closing `]`.
-        let mut i = 1;
-        if matches!(p.get(i), Some('!' | '^')) {
-            i += 1;
+/// One element of a parsed glob pattern.
+enum GlobToken {
+    Star,
+    Any,
+    Literal(char),
+    Class {
+        ranges: Vec<(char, char)>,
+        negate: bool,
+    },
+}
+
+impl GlobToken {
+    fn matches(&self, c: char) -> bool {
+        match self {
+            GlobToken::Star | GlobToken::Any => true,
+            GlobToken::Literal(l) => *l == c,
+            GlobToken::Class { ranges, negate } => {
+                ranges.iter().any(|&(lo, hi)| (lo..=hi).contains(&c)) != *negate
+            }
         }
-        if p.get(i) == Some(&']') {
-            i += 1; // A leading `]` is a literal member.
-        }
-        p[i..].iter().position(|&c| c == ']').map(|n| n + i)
     }
-    fn in_class(class: &[char], c: char) -> bool {
-        let (negate, body) = match class.first() {
-            Some('!' | '^') => (true, &class[1..]),
-            _ => (false, class),
-        };
-        let mut hit = false;
-        let mut i = 0;
-        while i < body.len() {
-            if i + 2 < body.len() && body[i + 1] == '-' {
-                hit |= (body[i]..=body[i + 2]).contains(&c);
-                i += 3;
-            } else {
-                hit |= body[i] == c;
+}
+
+/// Parse `*`, `?`, and `[...]` classes (ranges and `!`/`^` negation). A `[` without a closing `]`
+/// is a literal.
+fn parse_glob(pattern: &str) -> Vec<GlobToken> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut tokens = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '*' => {
+                if !matches!(tokens.last(), Some(GlobToken::Star)) {
+                    tokens.push(GlobToken::Star);
+                }
+                i += 1;
+            }
+            '?' => {
+                tokens.push(GlobToken::Any);
+                i += 1;
+            }
+            '[' => {
+                let mut j = i + 1;
+                let negate = matches!(chars.get(j), Some('!' | '^'));
+                if negate {
+                    j += 1;
+                }
+                let body_start = j;
+                if chars.get(j) == Some(&']') {
+                    j += 1; // A leading `]` is a literal member.
+                }
+                if let Some(n) = chars[j.min(chars.len())..].iter().position(|&c| c == ']') {
+                    let end = j + n;
+                    let body = &chars[body_start..end];
+                    let mut ranges = Vec::new();
+                    let mut k = 0;
+                    while k < body.len() {
+                        if k + 2 < body.len() && body[k + 1] == '-' {
+                            ranges.push((body[k], body[k + 2]));
+                            k += 3;
+                        } else {
+                            ranges.push((body[k], body[k]));
+                            k += 1;
+                        }
+                    }
+                    tokens.push(GlobToken::Class { ranges, negate });
+                    i = end + 1;
+                } else {
+                    tokens.push(GlobToken::Literal('['));
+                    i += 1;
+                }
+            }
+            c => {
+                tokens.push(GlobToken::Literal(c));
                 i += 1;
             }
         }
-        hit != negate
     }
-    fn go(p: &[char], n: &[char]) -> bool {
-        match p.split_first() {
-            None => n.is_empty(),
-            Some(('*', rest)) => (0..=n.len()).any(|i| go(rest, &n[i..])),
-            Some(('?', rest)) => !n.is_empty() && go(rest, &n[1..]),
-            Some(('[', _)) => match class_end(p) {
-                Some(end) => {
-                    !n.is_empty() && in_class(&p[1..end], n[0]) && go(&p[end + 1..], &n[1..])
-                }
-                None => n.first() == Some(&'[') && go(&p[1..], &n[1..]),
-            },
-            Some((c, rest)) => n.first() == Some(c) && go(rest, &n[1..]),
+    tokens
+}
+
+/// Match `name` against a glob pattern. Uses dynamic programming, so the time is
+/// `pattern length * name length` even for patterns with many `*`.
+fn wildcard_match(pattern: &str, name: &str) -> bool {
+    let tokens = parse_glob(pattern);
+    let chars: Vec<char> = name.chars().collect();
+    // `row[j]` is true when the tokens so far match the first `j` characters.
+    let mut row = vec![false; chars.len() + 1];
+    row[0] = true;
+    for token in &tokens {
+        let mut next = vec![false; chars.len() + 1];
+        if matches!(token, GlobToken::Star) {
+            next[0] = row[0];
+            for j in 1..=chars.len() {
+                next[j] = row[j] || next[j - 1];
+            }
+        } else {
+            for j in 0..chars.len() {
+                next[j + 1] = row[j] && token.matches(chars[j]);
+            }
         }
+        row = next;
     }
-    let p: Vec<char> = pattern.chars().collect();
-    let n: Vec<char> = name.chars().collect();
-    go(&p, &n)
+    row[chars.len()]
 }
 
 /// Child directories of `base` (not following symlinks), sorted. Problems with the directory
@@ -575,6 +631,124 @@ fn product_dependency_names(manifest: &toml::Table, root: Option<&toml::Table>) 
         .flatten()
         .map(|(key, value)| effective_name(key, value, root))
         .collect()
+}
+
+/// Source files of the Cargo targets of every package, as paths relative to the project root.
+/// The files may not exist: check them before use.
+#[derive(Debug, Default)]
+pub(crate) struct TargetFiles {
+    /// Library crate roots.
+    pub lib: Vec<PathBuf>,
+    /// Binary crate roots.
+    pub bins: Vec<PathBuf>,
+    /// Integration test crate roots.
+    pub tests: Vec<PathBuf>,
+}
+
+/// Names of the regular files (with a `.rs` extension) and of the directories in `dir`.
+fn rs_files_and_dirs(dir: &Path) -> (Vec<String>, Vec<String>) {
+    let (mut files, mut dirs) = (Vec::new(), Vec::new());
+    let Ok(rd) = fs::read_dir(dir) else {
+        return (files, dirs);
+    };
+    for e in rd.filter_map(Result::ok) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        match e.file_type() {
+            Ok(t) if t.is_file() && Path::new(&name).extension().is_some_and(|e| e == "rs") => {
+                files.push(name);
+            }
+            Ok(t) if t.is_dir() => dirs.push(name),
+            _ => {}
+        }
+    }
+    files.sort();
+    dirs.sort();
+    (files, dirs)
+}
+
+/// Resolve the library, binary, and test targets of each package: configured `path` values
+/// plus Cargo's automatic discovery (`src/main.rs`, `src/bin/*.rs`, `src/bin/*/main.rs`,
+/// `tests/*.rs`, `tests/*/main.rs`), unless `autobins` or `autotests` is `false`.
+pub(crate) fn target_files(p: &Project) -> TargetFiles {
+    let mut out = TargetFiles::default();
+    for (manifest_path, m) in p.all_manifests() {
+        let Some(package) = m.get("package").and_then(toml::Value::as_table) else {
+            continue;
+        };
+        let dir = manifest_path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let enabled = |key: &str| package.get(key) != Some(&toml::Value::Boolean(false));
+        let configured = |kind: &str, default_dir: &str| -> Vec<PathBuf> {
+            m.get(kind)
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+                .flat_map(|t| {
+                    if let Some(path) = t.get("path").and_then(toml::Value::as_str) {
+                        vec![dir.join(path)]
+                    } else if let Some(name) = t.get("name").and_then(toml::Value::as_str) {
+                        vec![
+                            dir.join(default_dir).join(format!("{name}.rs")),
+                            dir.join(default_dir).join(name).join("main.rs"),
+                        ]
+                    } else {
+                        Vec::new()
+                    }
+                })
+                .collect()
+        };
+
+        out.lib.push(
+            dir.join(
+                m.get("lib")
+                    .and_then(|l| l.get("path"))
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or("src/lib.rs"),
+            ),
+        );
+
+        out.bins.extend(configured("bin", "src/bin"));
+        if enabled("autobins") {
+            out.bins.push(dir.join("src/main.rs"));
+            let (files, dirs) = rs_files_and_dirs(&p.root.join(&dir).join("src/bin"));
+            out.bins
+                .extend(files.into_iter().map(|f| dir.join("src/bin").join(f)));
+            out.bins.extend(
+                dirs.into_iter()
+                    .map(|d| dir.join("src/bin").join(d).join("main.rs")),
+            );
+        }
+
+        out.tests.extend(configured("test", "tests"));
+        if enabled("autotests") {
+            let (files, dirs) = rs_files_and_dirs(&p.root.join(&dir).join("tests"));
+            out.tests
+                .extend(files.into_iter().map(|f| dir.join("tests").join(f)));
+            out.tests.extend(
+                dirs.into_iter()
+                    .map(|d| dir.join("tests").join(d).join("main.rs")),
+            );
+        }
+    }
+    for list in [&mut out.lib, &mut out.bins, &mut out.tests] {
+        list.sort();
+        list.dedup();
+    }
+    out
+}
+
+/// True when the manifest has a dependency on the crate `name` (renames and `workspace = true` included).
+pub(crate) fn manifest_has_dependency(
+    m: &toml::Table,
+    root: Option<&toml::Table>,
+    name: &str,
+) -> bool {
+    dependency_tables(m, true)
+        .into_iter()
+        .flatten()
+        .any(|(key, value)| effective_name(key, value, root) == name)
 }
 
 /// Detect the project type from the product dependencies of the root and members.
@@ -1112,5 +1286,80 @@ mod tests {
             "{:?}",
             p.parse_errors
         );
+    }
+
+    #[test]
+    fn wildcard_matching_is_not_exponential() {
+        let pattern = format!("{}b", "*a".repeat(25));
+        let name = "a".repeat(50);
+        let matched = crate::testutil::within(5, move || wildcard_match(&pattern, &name));
+        assert!(!matched);
+        assert!(wildcard_match("a*b?c[0-9]", "aXXbYc7"));
+        assert!(!wildcard_match("a*b?c[0-9]", "aXXbYcx"));
+    }
+
+    #[test]
+    fn target_files_follow_autodiscovery_and_configured_paths() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lib]\npath = \"firmware.rs\"\n[[bin]]\nname = \"x\"\npath = \"tools/x.rs\"\n[[test]]\nname = \"smoke\"\npath = \"integration/smoke.rs\"\n"
+            ),
+        );
+        for f in [
+            "firmware.rs",
+            "tools/x.rs",
+            "integration/smoke.rs",
+            "src/main.rs",
+            "src/bin/tool.rs",
+            "src/bin/multi/main.rs",
+            "tests/a.rs",
+            "tests/dir/main.rs",
+        ] {
+            write(&d, f, "");
+        }
+        let p = Project::load(d.path(), None).unwrap();
+        let t = target_files(&p);
+        let norm = |v: &[PathBuf]| -> Vec<String> {
+            let mut s: Vec<String> = v
+                .iter()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .collect();
+            s.sort();
+            s
+        };
+        assert_eq!(norm(&t.lib), ["firmware.rs"]);
+        assert_eq!(
+            norm(&t.bins),
+            [
+                "src/bin/multi/main.rs",
+                "src/bin/tool.rs",
+                "src/main.rs",
+                "tools/x.rs"
+            ]
+        );
+        assert_eq!(
+            norm(&t.tests),
+            ["integration/smoke.rs", "tests/a.rs", "tests/dir/main.rs"]
+        );
+    }
+
+    #[test]
+    fn autobins_and_autotests_can_be_turned_off() {
+        let d = TempDir::new().unwrap();
+        write(
+            &d,
+            "Cargo.toml",
+            &format!("{PKG}autobins = false\nautotests = false\n"),
+        );
+        for f in ["src/main.rs", "src/bin/tool.rs", "tests/a.rs"] {
+            write(&d, f, "");
+        }
+        let p = Project::load(d.path(), None).unwrap();
+        let t = target_files(&p);
+        assert_eq!(t.bins.len(), 0);
+        assert_eq!(t.tests.len(), 0);
     }
 }

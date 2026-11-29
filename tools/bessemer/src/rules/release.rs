@@ -34,18 +34,58 @@ fn release_plz(p: &Project) -> Outcome {
     )
 }
 
+/// Visit every value in a YAML document.
+fn walk_yaml<'a>(
+    v: &'a serde_yaml_ng::Value,
+    f: &mut impl FnMut(Option<&'a str>, &'a serde_yaml_ng::Value),
+) {
+    use serde_yaml_ng::Value;
+    match v {
+        Value::Mapping(m) => {
+            for (k, child) in m {
+                f(k.as_str(), child);
+                walk_yaml(child, f);
+            }
+        }
+        Value::Sequence(s) => {
+            for child in s {
+                walk_yaml(child, f);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// True when the text reads the stored secret `CARGO_REGISTRY_TOKEN` in an expression.
+fn reads_stored_registry_token(text: &str) -> bool {
+    let t = text.to_lowercase();
+    t.contains("secrets.cargo_registry_token")
+        || t.contains("secrets['cargo_registry_token']")
+        || t.contains("secrets[\"cargo_registry_token\"]")
+}
+
 fn trusted_publishing(p: &Project) -> Outcome {
-    let text = p.workflow_text();
-    if !text.contains("id-token: write") {
+    let (mut oidc, mut stored_secret) = (false, false);
+    for w in &p.workflows {
+        walk_yaml(&w.doc, &mut |key, value| {
+            if key == Some("id-token") && value.as_str() == Some("write") {
+                oidc = true;
+            }
+            if value.as_str().is_some_and(reads_stored_registry_token) {
+                stored_secret = true;
+            }
+        });
+    }
+    if !oidc {
         return Outcome::fail(
             "No workflow has `id-token: write` for Trusted Publishing",
             "Give the release job `id-token: write` and use crates.io Trusted Publishing.",
         );
     }
     check(
-        !text.contains("CARGO_REGISTRY_TOKEN"),
-        "A workflow uses the long-lived CARGO_REGISTRY_TOKEN secret",
-        "Remove CARGO_REGISTRY_TOKEN and use OIDC Trusted Publishing.",
+        !stored_secret,
+        "A workflow reads the long-lived secret CARGO_REGISTRY_TOKEN",
+        "Remove the secret and use OIDC Trusted Publishing. A temporary token from the auth action is fine.",
     )
 }
 
@@ -136,5 +176,22 @@ mod tests {
             ),
             ("sbom-word", sbom, &[(WF, "run: make SBOM")], &[]),
         ]);
+    }
+
+    #[test]
+    fn trusted_publishing_inspects_credential_references() {
+        let comment = "# do not set CARGO_REGISTRY_TOKEN\npermissions:\n  id-token: write\n";
+        let (_d, p) = project(&[(WF, comment)]);
+        assert!(passes(&trusted_publishing(&p)));
+        let temp = "permissions:\n  id-token: write\njobs:\n  a:\n    steps:\n      - id: auth\n        uses: rust-lang/crates-io-auth-action@abc\n      - run: cargo publish\n        env:\n          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}\n";
+        let (_d, p) = project(&[(WF, temp)]);
+        assert!(passes(&trusted_publishing(&p)));
+        let stored = "permissions:\n  id-token: write\njobs:\n  a:\n    steps:\n      - run: cargo publish\n        env:\n          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}\n";
+        let (_d, p) = project(&[(WF, stored)]);
+        assert!(!passes(&trusted_publishing(&p)));
+        let bracket =
+            "permissions:\n  id-token: write\nenv:\n  T: ${{ secrets['CARGO_REGISTRY_TOKEN'] }}\n";
+        let (_d, p) = project(&[(WF, bracket)]);
+        assert!(!passes(&trusted_publishing(&p)));
     }
 }

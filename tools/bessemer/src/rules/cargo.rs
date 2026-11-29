@@ -113,12 +113,31 @@ fn metadata(p: &Project) -> Outcome {
     )
 }
 
+/// True when the SPDX expression offers exactly the alternatives MIT and Apache-2.0, in any order.
+fn is_mit_or_apache(expr: &str) -> bool {
+    let normalized = expr.replace(['(', ')'], " ").replace('/', " OR ");
+    if normalized
+        .split_whitespace()
+        .any(|w| w.eq_ignore_ascii_case("AND") || w.eq_ignore_ascii_case("WITH"))
+    {
+        return false;
+    }
+    let mut alternatives: Vec<String> = normalized
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .split(|w| w.eq_ignore_ascii_case("OR"))
+        .map(|group| group.join(" ").to_ascii_lowercase())
+        .collect();
+    alternatives.sort();
+    alternatives == ["apache-2.0", "mit"]
+}
+
 fn license_dual(p: &Project) -> Outcome {
     each_package(
         p,
         "Set `license = \"MIT OR Apache-2.0\"`.",
         |m, root| match pkg_str(m, root, "license") {
-            Some("MIT OR Apache-2.0") => Ok(()),
+            Some(l) if is_mit_or_apache(l) => Ok(()),
             Some(other) => Err(format!("license is {other}")),
             None => Err("license is not set".to_string()),
         },
@@ -145,20 +164,33 @@ fn forbid_unsafe(p: &Project) -> Outcome {
     )
 }
 
+/// The level of a lint entry, in string form (`"warn"`) or table form (`{ level = "warn" }`).
+fn lint_level(v: &Value) -> Option<&str> {
+    v.as_str()
+        .or_else(|| v.get("level").and_then(Value::as_str))
+}
+
 fn clippy_lints(p: &Project) -> Outcome {
     each_package(
         p,
         "Add `all` and `pedantic` to [lints.clippy] with level `warn` and priority -1.",
         |m, root| {
             let t = lint_table(m, root, "clippy");
-            let missing: Vec<&str> = ["all", "pedantic"]
+            let off: Vec<&str> = ["all", "pedantic"]
                 .into_iter()
-                .filter(|k| t.is_none_or(|t| !t.contains_key(*k)))
+                .filter(|k| {
+                    !t.and_then(|t| t.get(*k))
+                        .and_then(lint_level)
+                        .is_some_and(|l| matches!(l, "warn" | "deny" | "forbid"))
+                })
                 .collect();
-            if missing.is_empty() {
+            if off.is_empty() {
                 Ok(())
             } else {
-                Err(format!("clippy lint group missing: {}", missing.join(", ")))
+                Err(format!(
+                    "clippy lint group missing or allowed: {}",
+                    off.join(", ")
+                ))
             }
         },
     )
@@ -379,5 +411,45 @@ mod tests {
         assert!(passes(&resolver_3(&p)));
         let (_d, p) = project(&[("Cargo.toml", "[workspace]\nmembers=[]\nresolver=\"2\"\n")]);
         assert!(failure(&resolver_3(&p)).0.contains('2'));
+    }
+
+    #[test]
+    fn clippy_lints_reject_allowed_groups() {
+        let allowed = format!(
+            "{PKG}[lints.clippy]\nall = \"allow\"\npedantic = {{ level = \"allow\", priority = -1 }}\n"
+        );
+        let (_d, p) = project(&[("Cargo.toml", &allowed)]);
+        let (msg, _) = failure(&clippy_lints(&p));
+        assert!(msg.contains("all") && msg.contains("pedantic"), "{msg}");
+        let ok = format!(
+            "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = \"warn\"\n"
+        );
+        let (_d, p) = project(&[("Cargo.toml", &ok)]);
+        assert!(passes(&clippy_lints(&p)));
+        let deny = format!("{PKG}[lints.clippy]\nall = \"deny\"\npedantic = \"forbid\"\n");
+        let (_d, p) = project(&[("Cargo.toml", &deny)]);
+        assert!(passes(&clippy_lints(&p)));
+    }
+
+    #[test]
+    fn license_dual_accepts_either_order() {
+        for ok in [
+            "MIT OR Apache-2.0",
+            "Apache-2.0 OR MIT",
+            "Apache-2.0/MIT",
+            "(MIT OR Apache-2.0)",
+        ] {
+            let (_d, p) = project(&[("Cargo.toml", &format!("{PKG}license = \"{ok}\"\n"))]);
+            assert!(passes(&license_dual(&p)), "{ok}");
+        }
+        for bad in [
+            "MIT",
+            "MIT AND Apache-2.0",
+            "MIT OR Apache-2.0 OR GPL-3.0-only",
+            "Apache-2.0",
+        ] {
+            let (_d, p) = project(&[("Cargo.toml", &format!("{PKG}license = \"{bad}\"\n"))]);
+            assert!(!passes(&license_dual(&p)), "{bad}");
+        }
     }
 }

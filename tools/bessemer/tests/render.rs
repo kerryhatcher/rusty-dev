@@ -133,3 +133,29 @@ fn render_json_reports_serialization_errors() {
     assert!(err.to_string().contains("cannot serialize"), "{err}");
     assert!(render(&r, Format::Human, false).is_ok());
 }
+
+fn column_count(row: &str) -> usize {
+    let mut n = 0;
+    let mut prev_backslash = false;
+    for c in row.chars() {
+        if c == '|' && !prev_backslash {
+            n += 1;
+        }
+        prev_backslash = c == '\\';
+    }
+    n
+}
+
+#[test]
+fn markdown_escapes_pipes_in_locations() {
+    let mut r = common::sample_report();
+    r.findings[0].path = Some(std::path::PathBuf::from("a|b/`weird`/Cargo.toml"));
+    let out = render(&r, Format::Markdown, false).unwrap();
+    let header = out.lines().find(|l| l.starts_with("| Severity")).unwrap();
+    let row = out
+        .lines()
+        .find(|l| l.contains("cargo/edition-2024"))
+        .unwrap();
+    assert_eq!(column_count(row), column_count(header), "{row}");
+    assert!(row.contains("a\\|b/"), "{row}");
+}

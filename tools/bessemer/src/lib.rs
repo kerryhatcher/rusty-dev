@@ -85,10 +85,7 @@ fn execute(cli: &Cli) -> Result<u8, String> {
 
     let color = use_color(cli);
     let text = render(&report, cli.format, color).map_err(|e| e.to_string())?;
-    std::io::stdout()
-        .write_all(text.as_bytes())
-        .map_err(|e| format!("cannot write to stdout: {e}"))?;
-
+    // Write the report files first, so a failed or closed stdout cannot stop them.
     for path in &cli.output {
         let format = cli
             .format_file
@@ -98,6 +95,7 @@ fn execute(cli: &Cli) -> Result<u8, String> {
             &render(&report, format, false).map_err(|e| e.to_string())?,
         )?;
     }
+    emit(&text)?;
     Ok(if report.gate.passed {
         EXIT_PASS
     } else {

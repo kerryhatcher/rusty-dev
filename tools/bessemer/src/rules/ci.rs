@@ -167,17 +167,32 @@ fn segments(line: &str) -> Vec<String> {
         .collect()
 }
 
-/// True when the command is a cargo build command without `--locked`.
+/// Cargo global options that take a separate value (`--color always`, `-Z flag`).
+const OPTIONS_WITH_VALUE: [&str; 4] = ["--color", "--config", "-Z", "-C"];
+
+/// True when the command is a cargo build command without `--locked` or `--frozen`.
 fn needs_locked(cmd: &str) -> bool {
     let mut tokens = cmd.split_whitespace().skip_while(|t| t.contains('='));
     if tokens.next() != Some("cargo") {
         return false;
     }
     let mut sub = tokens.next();
-    while sub.is_some_and(|n| n.starts_with('+')) {
-        sub = tokens.next();
+    while let Some(t) = sub {
+        if t.starts_with('+') {
+            sub = tokens.next();
+        } else if t.starts_with('-') {
+            if OPTIONS_WITH_VALUE.contains(&t) {
+                tokens.next();
+            }
+            sub = tokens.next();
+        } else {
+            break;
+        }
     }
-    sub.is_some_and(|s| LOCKED_SUBCOMMANDS.contains(&s)) && !cmd.contains("--locked")
+    sub.is_some_and(|s| LOCKED_SUBCOMMANDS.contains(&s))
+        && !cmd
+            .split_whitespace()
+            .any(|t| t == "--locked" || t == "--frozen")
 }
 
 fn locked_flag(p: &Project) -> Outcome {
@@ -293,8 +308,12 @@ fn persist_credentials(p: &Project) -> Outcome {
             if !uses.starts_with("actions/checkout@") {
                 continue;
             }
-            let ok = step.get("with").and_then(|x| x.get("persist-credentials"))
-                == Some(&Value::Bool(false));
+            // The checkout action reads the input as a string, so `"false"` also works.
+            let ok = match step.get("with").and_then(|x| x.get("persist-credentials")) {
+                Some(Value::Bool(b)) => !b,
+                Some(Value::String(s)) => s.eq_ignore_ascii_case("false"),
+                _ => false,
+            };
             if !ok {
                 offenders.push(Offender {
                     path: w.path.clone(),
@@ -538,5 +557,49 @@ mod tests {
             "on: push\njobs:\n  a:\n    steps:\n      - run: |\n          # cargo build is run below\n          cargo build --locked # cargo test\n",
         );
         assert!(passes(&locked_flag(&p)));
+    }
+
+    #[test]
+    fn locked_flag_skips_cargo_global_options() {
+        let wf = |cmd: &str| format!("on: push\njobs:\n  a:\n    steps:\n      - run: {cmd}\n");
+        for bad in [
+            "cargo --verbose test",
+            "cargo -Z unstable-options test",
+            "cargo --color always test",
+        ] {
+            let (_d, p) = proj(&wf(bad));
+            assert!(!passes(&locked_flag(&p)), "{bad}");
+        }
+        for ok in [
+            "cargo --verbose test --locked",
+            "cargo --color always test --locked",
+            "cargo -Z unstable-options build --locked",
+        ] {
+            let (_d, p) = proj(&wf(ok));
+            assert!(passes(&locked_flag(&p)), "{ok}");
+        }
+    }
+
+    #[test]
+    fn locked_flag_accepts_frozen() {
+        let (_d, p) = proj("on: push\njobs:\n  a:\n    steps:\n      - run: cargo test --frozen\n");
+        assert!(passes(&locked_flag(&p)));
+    }
+
+    #[test]
+    fn persist_credentials_accepts_quoted_false() {
+        let wf = |v: &str| {
+            format!(
+                "on: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@{SHA}\n        with:\n          persist-credentials: {v}\n"
+            )
+        };
+        for ok in ["false", "\"false\"", "'False'"] {
+            let (_d, p) = proj(&wf(ok));
+            assert!(passes(&persist_credentials(&p)), "{ok}");
+        }
+        for bad in ["true", "\"true\"", "\"no\""] {
+            let (_d, p) = proj(&wf(bad));
+            assert!(!passes(&persist_credentials(&p)), "{bad}");
+        }
     }
 }
