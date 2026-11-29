@@ -60,3 +60,20 @@ Set these values when you build the website.
 ```bash
 SITE_URL=https://docs.example.com BASE_PATH=/ bun run build
 ```
+
+## Generated HTML checks
+
+Install Java 21 or newer and run `bunx playwright install chromium` once.
+`bun run check` checks Astro and TypeScript. `bun run test` builds all pages,
+validates them with HTML-validate and Nu without baselines or error exclusions,
+and runs keyboard search, responsive contents, clipboard and theme checks.
+Both validators also run before deployment.
+
+Bun applies the pinned Starlight and Expressive Code patches in `web/patches`.
+They supply button types and labels, distinguish responsive navigation landmarks,
+use span wrappers for code lines and copy icons, encode copy text as JSON, and
+use Nu-compatible syntax properties. Sidebar scripts have hidden wrappers that
+retain the Safari/VoiceOver workaround. Opening search initializes Pagefind
+immediately instead of depending on an idle callback; the browser tests suppress
+idle callbacks to verify this behavior. Update the patches when upgrading those
+dependencies.

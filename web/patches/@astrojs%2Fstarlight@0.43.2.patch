@@ -1,0 +1,126 @@
+diff --git a/dist/components/MobileMenuToggle.astro b/dist/components/MobileMenuToggle.astro
+index 9108f64d5db1d3ff49042aa526cea0c428bf9f64..8163fe14dcc25280c0907373607c8d8754011192 100644
+--- a/dist/components/MobileMenuToggle.astro
++++ b/dist/components/MobileMenuToggle.astro
+@@ -2,7 +2,7 @@
+ import Icon from '../user-components/Icon.astro';
+ ---
+ 
+-<button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden">
++<button type="button" popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden">
+ 	<Icon name="bars" class="open-menu" />
+ 	<Icon name="close" class="close-menu" />
+ 	<span class="sr-only">{Astro.locals.t('menuButton.accessibleLabel')}</span>
+diff --git a/dist/components/MobileTableOfContents.astro b/dist/components/MobileTableOfContents.astro
+index f9279affab4442cedcbeb02b12da47d9638cc671..bd6567dcdd7ef9b99edb30e0de04c64e402187bd 100644
+--- a/dist/components/MobileTableOfContents.astro
++++ b/dist/components/MobileTableOfContents.astro
+@@ -6,7 +6,7 @@ const { toc } = Astro.locals.starlightRoute;
+ ---
+ 
+ {toc && <mobile-starlight-toc data-min-h={toc.minHeadingLevel} data-max-h={toc.maxHeadingLevel}>
+-	<nav aria-labelledby="starlight__on-this-page--mobile">
++	<nav aria-label={`${Astro.locals.t('tableOfContents.onThisPage')} — contents menu`}>
+ 		<details id="starlight__mobile-toc">
+ 			<summary id="starlight__on-this-page--mobile" class="sl-flex">
+ 				<span class="toggle sl-flex">
+diff --git a/dist/components/Search.astro b/dist/components/Search.astro
+index 3da3012fa2359160143fa670a136e8429b367bd9..544c71151d9065761f11dc29b5e2cf3196d6755d 100644
+--- a/dist/components/Search.astro
++++ b/dist/components/Search.astro
+@@ -16,7 +16,7 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
+ ---
+ 
+ <site-search class={Astro.props.class} {...dataAttributes}>
+-	<button
++	<button type="button"
+ 		data-open-modal
+ 		disabled
+ 		aria-label={Astro.locals.t('search.label')}
+@@ -32,7 +32,7 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
+ 	<dialog style="padding: 0" aria-label={Astro.locals.t('search.label')}>
+ 		<div class="dialog-frame sl-flex">
+ 			{/* TODO: Make the layout of this button flexible to accommodate different word lengths. Currently hard-coded for English: “Cancel” */}
+-			<button data-close-modal class="sl-flex md:sl-hidden">
++			<button type="button" data-close-modal class="sl-flex md:sl-hidden">
+ 				{Astro.locals.t('search.cancelLabel')}
+ 			</button>
+ 			{import.meta.env.DEV ? (
+@@ -88,8 +88,11 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
+ 				}
+ 			};
+ 
++			let initializeSearch: () => Promise<void> = async () => {};
++
+ 			const openModal = (event?: MouseEvent) => {
+ 				dialog.showModal();
++				void initializeSearch();
+ 				document.body.toggleAttribute('data-search-modal-open', true);
+ 				this.querySelector('input')?.focus();
+ 				event?.stopPropagation();
+@@ -126,7 +129,8 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
+ 
+ 			if (import.meta.env.DEV) return;
+ 			const onIdle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1));
+-			onIdle(async () => {
++			let searchReady: Promise<void> | undefined;
++			initializeSearch = () => searchReady ??= (async () => {
+ 				// @ts-expect-error — Missing types for @pagefind/default-ui package.
+ 				const { PagefindUI } = await import('@pagefind/default-ui');
+ 				new PagefindUI({
+@@ -145,7 +149,10 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
+ 						});
+ 					},
+ 				});
+-			});
++				// The dialog may have opened before the deferred search UI loaded.
++				if (dialog.open) this.querySelector('input')?.focus();
++			})();
++			onIdle(() => { void initializeSearch(); });
+ 		}
+ 	}
+ 	customElements.define('site-search', SiteSearch);
+diff --git a/dist/components/SidebarPersister.astro b/dist/components/SidebarPersister.astro
+index ee1c838a4a18debe63dd9ff5182957ea2195506f..c38f19281843743f5080e625f59a5fcedde9c33e 100644
+--- a/dist/components/SidebarPersister.astro
++++ b/dist/components/SidebarPersister.astro
+@@ -13,7 +13,7 @@
+   - The state is parsed from session storage and restored.
+   - This is a progressive enhancement, so any errors are swallowed silently.
+ 
+-  The `aria-hidden` attribute on script tags is used to prevent a Safari/VoiceOver bug where the
++  Hidden, aria-hidden wrappers around script tags are used to prevent a Safari/VoiceOver bug where the
+   script is read out loud due to them being inside a container with `display: contents`.
+   @see https://bugs.webkit.org/show_bug.cgi?id=283645
+   @see https://github.com/withastro/starlight/pull/2633
+@@ -32,7 +32,7 @@ declare global {
+ ---
+ 
+ <sl-sidebar-state-persist data-hash={hash}>
+-	<script is:inline aria-hidden="true">
++	<span hidden aria-hidden="true"><script is:inline>
+ 		(() => {
+ 			try {
+ 				if (!matchMedia('(min-width: 50em)').matches) return;
+@@ -55,18 +55,18 @@ declare global {
+ 				);
+ 			} catch {}
+ 		})();
+-	</script>
++	</script></span>
+ 
+ 	<slot />
+ 
+-	<script is:inline aria-hidden="true">
++	<span hidden aria-hidden="true"><script is:inline>
+ 		(() => {
+ 			const scroller = document.getElementById('starlight__sidebar');
+ 			if (!window._starlightScrollRestore || !scroller) return;
+ 			scroller.scrollTop = window._starlightScrollRestore;
+ 			delete window._starlightScrollRestore;
+ 		})();
+-	</script>
++	</script></span>
+ </sl-sidebar-state-persist>
+ 
+ <style>
