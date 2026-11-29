@@ -4,10 +4,12 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Check a Rust project against the rusty-dev best practices and report its maturity level"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 repository = "https://github.com/kerryhatcher/rusty-dev"
 readme = "README.md"
-publish = false
+keywords = ["rust", "best-practices", "ci", "sarif", "maturity"]
+categories = ["development-tools", "command-line-utilities"]
+exclude = ["rust-toolchain.toml"]
 
 [lints.rust]
 unsafe_code = "forbid"

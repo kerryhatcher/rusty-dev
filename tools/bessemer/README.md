@@ -1,7 +1,7 @@
 # bessemer
 
 `bessemer` checks a Rust project against the
-[rusty-dev](../../README.md) guides. It reads project files only. It does not
+[rusty-dev](https://github.com/kerryhatcher/rusty-dev) guides. It reads project files only. It does not
 run `cargo` or any other tool, and it does not use the network. Two runs on
 the same files give the same result.
 
@@ -23,7 +23,7 @@ for that type. The tool detects the type from the dependencies.
 ## Install and run
 
 ```bash
-cargo install --path tools/bessemer --locked
+cargo install bessemer --locked
 bessemer                    # check the current directory
 bessemer path/to/project --target-level 2
 bessemer --list-rules       # show all rules
@@ -104,7 +104,7 @@ does not fail the check.
 ## Use in GitHub Actions
 
 ```yaml
-- run: cargo install --path tools/bessemer --locked
+- run: cargo install bessemer --locked
 - run: bessemer --target-level 2 --format sarif -o bessemer.sarif -o bessemer.md
 - uses: github/codeql-action/upload-sarif@<full commit SHA>
   if: always()
