@@ -103,6 +103,10 @@ does not fail the check.
 
 ## Use in GitHub Actions
 
+SARIF file paths are relative to the directory that you check. Code scanning
+resolves them from the repository root. Run `bessemer` from the repository root
+when you upload SARIF, or the annotations can point to the wrong file.
+
 ```yaml
 - run: cargo install bessemer --locked
 - run: bessemer --target-level 2 --format sarif -o bessemer.sarif -o bessemer.md
