@@ -2,6 +2,11 @@
 
 pub mod cargo;
 pub mod ci;
+pub mod governance;
+pub mod local_dev;
+pub mod release;
+pub mod supply_chain;
+pub mod testing;
 pub mod toolchain;
 
 use crate::rule::Rule;
@@ -62,5 +67,23 @@ pub(crate) fn each_package(
         Outcome::Pass
     } else {
         Outcome::fail(problems.join("; "), fix)
+    }
+}
+
+/// Pass when any of the files exists; otherwise fail with `message` and `fix`.
+pub(crate) fn any_file(p: &Project, files: &[&str], message: &str, fix: &str) -> Outcome {
+    if files.iter().any(|f| p.exists(f)) {
+        Outcome::Pass
+    } else {
+        Outcome::fail_at(message, fix, files[0], None)
+    }
+}
+
+/// Pass when `ok`; otherwise fail with `message` and `fix`.
+pub(crate) fn check(ok: bool, message: &str, fix: &str) -> Outcome {
+    if ok {
+        Outcome::Pass
+    } else {
+        Outcome::fail(message, fix)
     }
 }
