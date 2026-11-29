@@ -78,6 +78,17 @@ Do not follow symlinks while you walk directories.
    FnRule::new("area/name", Tier::L2, "ci-cd.md", my_rule)
    ```
 
+   A rule runs on every project type unless you limit it. For a rule that is
+   only for one type, add `.only(...)`:
+
+   ```rust
+   FnRule::new("web-api/dockerfile", Tier::L2, "web-api.md", dockerfile)
+       .only(&[ProjectType::WebApi])
+   ```
+
+   For a type-specific rule, also test a project of a different type. The
+   rule must not appear in its report.
+
 4. Keep the `good-l3` fixture at level 3. If the new rule needs a new file,
    add the file to `tests/fixtures/good-l3`.
 5. Run the checks. The test `catalogue_has_every_area_and_unique_ids` fails if

@@ -163,23 +163,32 @@ target-level = 2          # enforce Baseline and Hardened
 fail-on = "error"         # "error", "warn", or "never"
 
 [rules]
-"ci/msrv-job" = "warn"    # off, info, warn, or error
+"ci/msrv-job" = "warn"    # off, info, warn, or error. A failing MSRV job is now only a warning.
 
 [exempt]
 "governance/codeowners" = "Solo maintainer"   # a reason is required
 ```
 
-A rule at or below `target-level` has severity `error`. A rule above it has severity `info`: it shows in the report but does not fail the check.
+By default, a rule at or below `target-level` has severity `error`, and a rule above it has severity `info`: it shows in the report but does not fail the check. A `[rules]` entry replaces that default in either direction. With `fail-on = "error"`, a rule that you set to `warn` or `off` does not fail the gate.
 
-Add it to the CI workflow. Save the reports as files so that people and agents can read them. SARIF paths are relative to the folder that you check, so run the step from the repository root:
+Add it to the CI workflow. Do not pass `--target-level` in CI: a command-line value replaces the level in `bessemer.toml`. Save the reports so that people and agents can read them. SARIF paths are relative to the folder that you check, so run the step from the repository root. The job needs `security-events: write` to upload SARIF, and the repository must have code scanning enabled:
 
 ```yaml
-- run: cargo install bessemer --locked
-- run: bessemer --target-level 2 --format sarif -o bessemer.sarif -o bessemer.md
-- uses: github/codeql-action/upload-sarif@<full commit SHA>
-  if: always()
-  with:
-    sarif_file: bessemer.sarif
+permissions:
+  contents: read
+  security-events: write
+steps:
+  - run: cargo install bessemer --locked
+  - run: bessemer --format sarif -o bessemer.sarif -o bessemer.md
+  - uses: github/codeql-action/upload-sarif@<full commit SHA>
+    if: always()
+    with:
+      sarif_file: bessemer.sarif
+  - uses: actions/upload-artifact@<full commit SHA>
+    if: always()
+    with:
+      name: bessemer-report
+      path: bessemer.md
 ```
 
 Keyword checks show that a control is present, not that it works. The tool cannot see GitHub settings, such as branch rules. Source and full options: [`tools/bessemer`](https://github.com/kerryhatcher/rusty-dev/tree/main/tools/bessemer).

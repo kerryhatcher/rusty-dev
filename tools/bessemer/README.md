@@ -151,18 +151,32 @@ bessemer --list-rules
 
 ### Gate CI at the level you choose
 
+Set `target-level` in `bessemer.toml` (see below) so that one file holds the
+level for everyone. Do not pass `--target-level` in CI: a command-line value
+replaces the file.
+
 ```yaml
-# .github/workflows/maturity.yml (steps only)
-- run: cargo install bessemer --locked
-- run: bessemer --target-level 2 --format sarif -o bessemer.sarif -o bessemer.md
-- uses: github/codeql-action/upload-sarif@<full commit SHA>
-  if: always()
-  with:
-    sarif_file: bessemer.sarif
+# .github/workflows/maturity.yml (one job)
+permissions:
+  contents: read
+  security-events: write   # to upload SARIF; code scanning must be enabled
+steps:
+  - run: cargo install bessemer --locked
+  - run: bessemer --format sarif -o bessemer.sarif -o bessemer.md
+  - uses: github/codeql-action/upload-sarif@<full commit SHA>
+    if: always()
+    with:
+      sarif_file: bessemer.sarif
+  - uses: actions/upload-artifact@<full commit SHA>
+    if: always()
+    with:
+      name: bessemer-report
+      path: bessemer.md
 ```
 
 Run it from the repository root. SARIF paths are relative to the folder that
-you check, and code scanning reads them from the repository root.
+you check, and code scanning reads them from the repository root. The upload
+fails if code scanning is not enabled for the repository.
 
 ### Give the findings to an AI agent
 
@@ -192,8 +206,11 @@ fail-on = "error"         # exit code 1 only for errors
 "governance/codeowners" = "Solo maintainer"   # a reason is required
 ```
 
-A rule at or below `target-level` has severity `error`. A rule above it has
-severity `info`: it shows in the report but does not fail the check.
+By default, a rule at or below `target-level` has severity `error`, and a rule
+above it has severity `info`: it shows in the report but does not fail the
+check. A `[rules]` entry replaces that default in either direction. In the
+example, a failing `ci/msrv-job` is a warning, so it does not fail the check
+while `fail-on` is `"error"`.
 
 ## 📊 Maturity levels and rules
 
