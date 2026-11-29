@@ -2,7 +2,7 @@
 
 use toml::{Table, Value};
 
-use super::{each_package, get};
+use super::{each_package, get, slash};
 use crate::project::Project;
 use crate::rule::{FnRule, Outcome, Tier};
 
@@ -181,7 +181,7 @@ fn workspace_lints(p: &Project) -> Outcome {
         .into_iter()
         .filter(|(_, m)| m.contains_key("package"))
         .filter(|(_, m)| get(m, &["lints", "workspace"]) != Some(&Value::Boolean(true)))
-        .map(|(path, _)| path.display().to_string())
+        .map(|(path, _)| slash(&path))
         .collect();
     if missing.is_empty() {
         Outcome::Pass

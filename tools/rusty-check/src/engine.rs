@@ -1,5 +1,7 @@
 //! Run rules and build the report.
 
+use std::path::PathBuf;
+
 use crate::config::{Config, FailOn};
 use crate::project::Project;
 use crate::report::{Gate, ProjectInfo, Report, SCHEMA_VERSION, Summary, TierScore};
@@ -68,7 +70,7 @@ pub fn evaluate(project: &Project, rules: &[Box<dyn Rule>], config: &Config) -> 
                         &fix,
                         guide_url,
                     );
-                    f.path = path;
+                    f.path = path.map(|p| PathBuf::from(crate::rules::slash(&p)));
                     f.line = line;
                     f
                 }
@@ -141,11 +143,11 @@ fn parse_error_findings(project: &Project, config: &Config, out: &mut Vec<Findin
             Tier::L1,
             severity,
             Status::Fail,
-            &format!("Cannot parse {}: {err}", path.display()),
+            &format!("Cannot parse {}: {err}", crate::rules::slash(path)),
             "Correct the syntax of the file.",
             guide.clone(),
         );
-        f.path = Some(path.clone());
+        f.path = Some(PathBuf::from(crate::rules::slash(path)));
         out.push(f);
     }
 }
@@ -483,5 +485,30 @@ mod tests {
         let f = find(&r, "project/parse-error");
         assert_eq!(f.status, Status::Fail);
         assert!(f.message.contains("rust-toolchain.toml"));
+    }
+
+    #[test]
+    fn finding_paths_use_forward_slashes() {
+        struct Win;
+        impl Rule for Win {
+            fn id(&self) -> &'static str {
+                "a/win"
+            }
+            fn tier(&self) -> Tier {
+                Tier::L1
+            }
+            fn guide(&self) -> &'static str {
+                "x.md"
+            }
+            fn check(&self, _: &Project) -> Outcome {
+                Outcome::fail_at("bad", "fix", "crates\\a\\Cargo.toml", Some(3))
+            }
+        }
+        let (_d, p) = project();
+        let r = evaluate(&p, &[Box::new(Win)], &cfg(1));
+        assert_eq!(
+            find(&r, "a/win").path.as_deref(),
+            Some(std::path::Path::new("crates/a/Cargo.toml"))
+        );
     }
 }

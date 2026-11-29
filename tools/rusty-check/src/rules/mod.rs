@@ -38,6 +38,11 @@ use toml::{Table, Value};
 use crate::project::Project;
 use crate::rule::Outcome;
 
+/// A path as text with forward slashes, so reports are the same on every platform.
+pub(crate) fn slash(p: &std::path::Path) -> String {
+    p.to_string_lossy().replace('\\', "/")
+}
+
 /// Look up a nested value by key path.
 pub(crate) fn get<'a>(t: &'a Table, path: &[&str]) -> Option<&'a Value> {
     let (first, rest) = path.split_first()?;
@@ -63,7 +68,7 @@ pub(crate) fn each_package(
         }
         seen += 1;
         if let Err(detail) = check(m, p.manifest.as_ref()) {
-            problems.push(format!("{}: {detail}", path.display()));
+            problems.push(format!("{}: {detail}", slash(&path)));
         }
     }
     if seen == 0 {
@@ -126,5 +131,14 @@ mod tests {
         sorted.dedup();
         assert_eq!(sorted.len(), ids.len(), "duplicate rule IDs");
         assert!(ids.len() >= 45, "only {} rules", ids.len());
+    }
+
+    #[test]
+    fn slash_uses_forward_slashes() {
+        assert_eq!(
+            slash(std::path::Path::new("a\\b\\Cargo.toml")),
+            "a/b/Cargo.toml"
+        );
+        assert_eq!(slash(std::path::Path::new("a/b")), "a/b");
     }
 }
