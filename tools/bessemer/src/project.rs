@@ -202,7 +202,7 @@ impl GlobToken {
     }
 }
 
-/// Parse `*`, `?`, and `[...]` classes (ranges and `!`/`^` negation). A `[` without a closing `]`
+/// Parse `*`, `?`, and `[...]` classes (ranges, and `!` negation as in the `glob` crate that Cargo uses). A `[` without a closing `]`
 /// is a literal.
 fn parse_glob(pattern: &str) -> Vec<GlobToken> {
     let chars: Vec<char> = pattern.chars().collect();
@@ -222,7 +222,7 @@ fn parse_glob(pattern: &str) -> Vec<GlobToken> {
             }
             '[' => {
                 let mut j = i + 1;
-                let negate = matches!(chars.get(j), Some('!' | '^'));
+                let negate = chars.get(j) == Some(&'!');
                 if negate {
                     j += 1;
                 }
@@ -1398,5 +1398,15 @@ mod tests {
             dirs
         });
         assert_eq!(dirs, ["app".to_string(), format!("{chain}app")]);
+    }
+
+    #[test]
+    fn caret_is_a_literal_in_character_classes() {
+        // The `glob` crate that Cargo uses negates a class only with `!`.
+        assert!(wildcard_match("app-[^1]", "app-1"));
+        assert!(wildcard_match("app-[^1]", "app-^"));
+        assert!(!wildcard_match("app-[^1]", "app-2"));
+        assert!(wildcard_match("app-[!1]", "app-2"));
+        assert!(!wildcard_match("app-[!1]", "app-1"));
     }
 }
