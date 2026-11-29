@@ -179,6 +179,7 @@ name: Maturity
 
 on:
   pull_request:
+  merge_group:   # a required check must also run for the merge queue
 
 # Read-only by default. Only the job below gets more.
 permissions:
@@ -201,7 +202,7 @@ jobs:
       - run: cargo install bessemer --locked
       - run: bessemer --format sarif -o bessemer.sarif -o bessemer.md
       - uses: github/codeql-action/upload-sarif@<full commit SHA>
-        if: always()
+        if: always() && github.event_name != 'merge_group'   # the pull request run already uploaded it
         with:
           sarif_file: bessemer.sarif
       - uses: actions/upload-artifact@<full commit SHA>
