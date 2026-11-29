@@ -84,7 +84,7 @@ pub fn render(report: &Report, color: bool) -> String {
     let _ = writeln!(
         out,
         "{}  {}  (type: {})",
-        c.bold("rusty-check"),
+        c.bold("bessemer"),
         report.project.path.display(),
         type_word(report.project.project_type)
     );

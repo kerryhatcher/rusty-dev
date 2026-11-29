@@ -2,7 +2,7 @@
 source: tests/render.rs
 expression: out
 ---
-# rusty-check report
+# bessemer report
 
 - **Project:** `/work/demo`
 - **Type:** cli-tui

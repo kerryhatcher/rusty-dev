@@ -12,7 +12,7 @@ fn cell(s: &str) -> String {
 #[must_use]
 pub fn render(report: &Report) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "# rusty-check report\n");
+    let _ = writeln!(out, "# bessemer report\n");
     let _ = writeln!(out, "- **Project:** `{}`", report.project.path.display());
     let _ = writeln!(
         out,

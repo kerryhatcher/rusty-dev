@@ -21,13 +21,13 @@ pub enum ColorChoice {
 
 /// Check a Rust project against the rusty-dev best practices.
 #[derive(Debug, Parser)]
-#[command(name = "rusty-check", version, about, long_about = None)]
+#[command(name = "bessemer", version, about, long_about = None)]
 pub struct Cli {
     /// Path of the project to check.
     #[arg(default_value = ".")]
     pub path: PathBuf,
 
-    /// Config file. Default: `rusty-check.toml` in the project, if present.
+    /// Config file. Default: `bessemer.toml` in the project, if present.
     #[arg(long, value_name = "FILE")]
     pub config: Option<PathBuf>,
 

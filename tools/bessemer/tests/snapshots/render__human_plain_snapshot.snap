@@ -2,7 +2,7 @@
 source: tests/render.rs
 expression: out
 ---
-rusty-check  /work/demo  (type: cli-tui)
+bessemer  /work/demo  (type: cli-tui)
 Level reached: 0 of 3   Target: 2   Gate: FAILED
 
   L1 Baseline    █████░░░░░  1/2  50%

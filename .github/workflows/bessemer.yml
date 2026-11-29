@@ -1,15 +1,15 @@
-name: rusty-check
+name: bessemer
 
 on:
   push:
     branches: [main]
     paths:
-      - "tools/rusty-check/**"
-      - ".github/workflows/rusty-check.yml"
+      - "tools/bessemer/**"
+      - ".github/workflows/bessemer.yml"
   pull_request:
     paths:
-      - "tools/rusty-check/**"
-      - ".github/workflows/rusty-check.yml"
+      - "tools/bessemer/**"
+      - ".github/workflows/bessemer.yml"
   # Required checks must report a result to the merge queue.
   merge_group:
 
@@ -26,7 +26,7 @@ permissions:
 
 defaults:
   run:
-    working-directory: tools/rusty-check
+    working-directory: tools/bessemer
 
 jobs:
   test:
@@ -45,7 +45,7 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: tools/rusty-check
+          workspaces: tools/bessemer
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest
@@ -65,7 +65,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: tools/rusty-check
+          workspaces: tools/bessemer
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - name: Check rustdoc and intra-doc links
@@ -89,5 +89,5 @@ jobs:
           toolchain: "1.85"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: tools/rusty-check
+          workspaces: tools/bessemer
       - run: cargo test --all-features --locked

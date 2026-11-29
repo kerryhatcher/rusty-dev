@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use rusty_check::report::{Gate, ProjectInfo, Report, SCHEMA_VERSION, Summary, TierScore};
-use rusty_check::rule::{Finding, ProjectType, Severity, Status, Tier};
+use bessemer::report::{Gate, ProjectInfo, Report, SCHEMA_VERSION, Summary, TierScore};
+use bessemer::rule::{Finding, ProjectType, Severity, Status, Tier};
 
 fn finding(
     id: &str,

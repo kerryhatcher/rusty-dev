@@ -1,4 +1,4 @@
-# rusty-check.toml: put this file in the project root.
+# bessemer.toml: put this file in the project root.
 
 # Maturity level to enforce: 1 (Baseline), 2 (Hardened), or 3 (Enterprise).
 # Rules at or below this level can fail the check. Rules above it are advice only.

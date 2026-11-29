@@ -1,6 +1,6 @@
 mod common;
 
-use rusty_check::report::{Format, render};
+use bessemer::report::{Format, render};
 
 #[test]
 fn json_has_schema_and_fields() {
@@ -53,7 +53,7 @@ fn sarif_has_version_and_schema() {
     let v = sarif();
     assert_eq!(v["version"], "2.1.0");
     assert!(v["$schema"].as_str().unwrap().contains("sarif"));
-    assert_eq!(v["runs"][0]["tool"]["driver"]["name"], "rusty-check");
+    assert_eq!(v["runs"][0]["tool"]["driver"]["name"], "bessemer");
 }
 
 #[test]

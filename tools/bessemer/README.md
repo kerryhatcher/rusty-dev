@@ -1,6 +1,6 @@
-# rusty-check
+# bessemer
 
-`rusty-check` checks a Rust project against the
+`bessemer` checks a Rust project against the
 [rusty-dev](../../README.md) guides. It reads project files only. It does not
 run `cargo` or any other tool, and it does not use the network. Two runs on
 the same files give the same result.
@@ -23,11 +23,11 @@ for that type. The tool detects the type from the dependencies.
 ## Install and run
 
 ```bash
-cargo install --path tools/rusty-check --locked
-rusty-check                    # check the current directory
-rusty-check path/to/project --target-level 2
-rusty-check --list-rules       # show all rules
-rusty-check --explain ci/actions-pinned
+cargo install --path tools/bessemer --locked
+bessemer                    # check the current directory
+bessemer path/to/project --target-level 2
+bessemer --list-rules       # show all rules
+bessemer --explain ci/actions-pinned
 ```
 
 ## Output
@@ -42,7 +42,7 @@ rusty-check --explain ci/actions-pinned
 Example for a CI job: print a readable report and keep both files.
 
 ```bash
-rusty-check --target-level 2 -o rusty-check.json -o rusty-check.md
+bessemer --target-level 2 -o bessemer.json -o bessemer.md
 ```
 
 Files never contain colour codes. Parent directories are created.
@@ -80,8 +80,8 @@ Files never contain colour codes. Parent directories are created.
 
 ## Configuration
 
-Create `rusty-check.toml` in the project root (see
-[`rusty-check.example.toml`](rusty-check.example.toml)), or use `--config FILE`.
+Create `bessemer.toml` in the project root (see
+[`bessemer.example.toml`](bessemer.example.toml)), or use `--config FILE`.
 Command-line options override the file.
 
 - `target-level` (1 to 3, default 1): the level to enforce.
@@ -104,12 +104,12 @@ does not fail the check.
 ## Use in GitHub Actions
 
 ```yaml
-- run: cargo install --path tools/rusty-check --locked
-- run: rusty-check --target-level 2 --format sarif -o rusty-check.sarif -o rusty-check.md
+- run: cargo install --path tools/bessemer --locked
+- run: bessemer --target-level 2 --format sarif -o bessemer.sarif -o bessemer.md
 - uses: github/codeql-action/upload-sarif@<full commit SHA>
   if: always()
   with:
-    sarif_file: rusty-check.sarif
+    sarif_file: bessemer.sarif
 ```
 
 ## Limits

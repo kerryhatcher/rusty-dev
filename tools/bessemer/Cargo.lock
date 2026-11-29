@@ -346,7 +346,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rusty-check"
+name = "bessemer"
 version = "0.1.0"
 dependencies = [
  "assert_cmd",

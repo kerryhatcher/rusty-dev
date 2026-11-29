@@ -56,7 +56,7 @@ pub fn render(report: &Report) -> String {
         "version": "2.1.0",
         "runs": [{
             "tool": { "driver": {
-                "name": "rusty-check",
+                "name": "bessemer",
                 "version": env!("CARGO_PKG_VERSION"),
                 "informationUri": "https://github.com/kerryhatcher/rusty-dev",
                 "rules": rules,

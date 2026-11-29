@@ -1,4 +1,4 @@
-//! `rusty-check.toml` configuration.
+//! `bessemer.toml` configuration.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -142,7 +142,7 @@ mod tests {
 
     fn load(text: &str) -> Result<Config, ConfigError> {
         let d = TempDir::new().unwrap();
-        let p = d.path().join("rusty-check.toml");
+        let p = d.path().join("bessemer.toml");
         fs::write(&p, text).unwrap();
         Config::load(&p)
     }

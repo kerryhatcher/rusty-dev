@@ -10,7 +10,7 @@ use assert_cmd::Command;
 use tempfile::TempDir;
 
 fn cmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_rusty-check"))
+    Command::new(env!("CARGO_BIN_EXE_bessemer"))
 }
 
 fn fixture(name: &str) -> PathBuf {
@@ -112,7 +112,7 @@ fn writes_json_and_markdown_files() {
     assert!(
         fs::read_to_string(&m)
             .unwrap()
-            .starts_with("# rusty-check report")
+            .starts_with("# bessemer report")
     );
     let sv: serde_json::Value = serde_json::from_str(&fs::read_to_string(&s).unwrap()).unwrap();
     assert_eq!(sv["version"], "2.1.0");
@@ -197,7 +197,7 @@ fn config_file_in_project_is_used_and_flags_override() {
         "[package]\nname=\"x\"\nedition=\"2021\"\n",
     )
     .unwrap();
-    fs::write(d.path().join("rusty-check.toml"), "fail-on = \"never\"\n").unwrap();
+    fs::write(d.path().join("bessemer.toml"), "fail-on = \"never\"\n").unwrap();
     cmd().arg(d.path()).assert().code(0);
     cmd()
         .arg(d.path())
@@ -337,7 +337,7 @@ fn list_rules_reports_failed_stdout_without_panic() {
         .write(true)
         .open("/dev/full")
         .unwrap();
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_rusty-check"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_bessemer"))
         .arg("--list-rules")
         .stdout(full)
         .output()

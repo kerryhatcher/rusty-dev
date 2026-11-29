@@ -62,7 +62,7 @@ expression: "render(&common::sample_report(), Format::Sarif, false)"
       "tool": {
         "driver": {
           "informationUri": "https://github.com/kerryhatcher/rusty-dev",
-          "name": "rusty-check",
+          "name": "bessemer",
           "rules": [
             {
               "help": {

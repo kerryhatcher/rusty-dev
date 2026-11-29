@@ -33,7 +33,7 @@ const EXIT_ERROR: u8 = 2;
 
 /// Run the tool with the given arguments (without the program name).
 pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
-    let with_name = std::iter::once(OsString::from("rusty-check")).chain(args);
+    let with_name = std::iter::once(OsString::from("bessemer")).chain(args);
     let cli = match Cli::try_parse_from(with_name) {
         Ok(c) => c,
         Err(e) => {
@@ -119,7 +119,7 @@ fn load_config(cli: &Cli) -> Result<Config, String> {
     if let Some(path) = &cli.config {
         return Config::load(path).map_err(|e| e.to_string());
     }
-    let default = cli.path.join("rusty-check.toml");
+    let default = cli.path.join("bessemer.toml");
     if default.is_file() {
         return Config::load(&default).map_err(|e| e.to_string());
     }

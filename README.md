@@ -39,10 +39,10 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 
 ## Checker tool
 
-[`tools/rusty-check`](tools/rusty-check/README.md) is a command-line tool that checks
+[`tools/bessemer`](tools/bessemer/README.md) is a command-line tool that checks
 a Rust project against these guides. It gives a maturity level (L1 to L3), a
 terminal report, and JSON, SARIF, and Markdown reports for CI and AI agents.
-A `rusty-check.toml` file sets the level that CI must enforce.
+A `bessemer.toml` file sets the level that CI must enforce.
 
 ## Agent skills
 
