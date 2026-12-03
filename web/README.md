@@ -39,8 +39,8 @@ bun run build
 ## How it works
 
 - `src/lib/docs.ts` reads the root Markdown files. The website uses
-  `README.md` as the home page. The **Contents** list sets the guide sequence,
-  sidebar labels, and page descriptions. The website shows the other root
+  `index.md` as the home page. The **Contents** list sets the guide sequence,
+  sidebar labels, and page descriptions. The repository README is excluded. The website shows the other root
   Markdown files after the guides in **Contents**.
 - `src/content.config.ts` uses the first heading of each file as its page
   title. This procedure makes frontmatter optional. The content loader changes

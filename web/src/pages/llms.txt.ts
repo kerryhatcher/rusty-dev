@@ -12,8 +12,8 @@ export const GET: APIRoute = ({ site }) => {
   const index = docs.find(isIndex);
   const guideGroups = groupDocs(docs);
 
-  const readme = index?.raw ?? '';
-  const paragraphs = readme
+  const indexMarkdown = index?.raw ?? '';
+  const paragraphs = indexMarkdown
     .replace(/^#\s+.+$/m, '')
     .split(/^##\s+/m)[0]
     .split(/\n\s*\n/)
@@ -23,7 +23,7 @@ export const GET: APIRoute = ({ site }) => {
   const lines = [
     '# Production Rust Project Setup',
     '',
-    `> ${paragraphs[0] ?? firstParagraph(readme)}`,
+    `> ${paragraphs[0] ?? firstParagraph(indexMarkdown)}`,
     '',
     ...paragraphs.slice(1).flatMap((p) => [p, '']),
     'This index links to the original Markdown files in the repository root.',

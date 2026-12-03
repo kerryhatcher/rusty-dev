@@ -1,6 +1,6 @@
 import { defineCollection } from 'astro:content';
 import type { Loader } from 'astro/loaders';
-import { docsSchema } from '@astrojs/starlight/schema';
+import { docsSchema, i18nSchema } from '@astrojs/starlight/schema';
 import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { editUrl, loadDocs, plainText, toSiteMarkdown } from './lib/docs';
@@ -37,6 +37,19 @@ function rootMarkdownLoader(): Loader {
             rendered: await renderMarkdown(body),
           });
         }
+        // Starlight looks up this entry when generating its 404 page.
+        const notFound = await parseData({
+          id: '404',
+          data: {
+            title: '404',
+            template: 'splash',
+            editUrl: false,
+            hero: { tagline: 'Page not found.' },
+            pagefind: false,
+            draft: true, // Avoid a second /404 route in production.
+          },
+        });
+        store.set({ id: '404', data: notFound, body: '' });
         logger.info(`Loaded ${docs.length} Markdown files from the repository root`);
       };
 
@@ -59,4 +72,6 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const collections = {
   docs: defineCollection({ loader: rootMarkdownLoader(), schema: docsSchema() }),
+  // An empty English entry uses Starlight's built-in translations.
+  i18n: defineCollection({ loader: async () => [{ id: 'en' }], schema: i18nSchema() }),
 };
