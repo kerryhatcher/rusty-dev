@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { loadDocs } from '../lib/docs';
 
-/** /llms-full.txt — every root Markdown file concatenated, in README order. */
+/** /llms-full.txt — every root Markdown file concatenated, in index order. */
 export const GET: APIRoute = () => {
   const body = loadDocs()
     .map((d) => `<!-- Source: ${d.file} -->\n\n${d.raw.trim()}\n`)

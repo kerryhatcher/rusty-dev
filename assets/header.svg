@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc">
+  <title id="title">rusty-dev</title>
+  <desc id="desc">A toolkit for building production-ready Rust projects</desc>
+  <defs>
+    <linearGradient id="forest" x2="1" y2="1"><stop stop-color="#064e3b"/><stop offset="1" stop-color="#0d9488"/></linearGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#ecfdf5" stroke-opacity=".08"/></pattern>
+  </defs>
+  <rect width="1200" height="300" rx="20" fill="url(#forest)"/>
+  <rect width="1200" height="300" rx="20" fill="url(#grid)"/>
+  <g transform="translate(75 80)" fill="none" stroke="#6ee7b7" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><rect x="0" y="0" width="132" height="132" rx="22"/><path d="m28 43 25 23-25 23m40 1h34"/></g>
+  <text x="250" y="140" fill="#ecfdf5" font-family="system-ui, sans-serif" font-size="68" font-weight="700">rusty-dev</text>
+  <text x="253" y="190" fill="#a7f3d0" font-family="system-ui, sans-serif" font-size="25">A practical toolkit for production Rust</text>
+  <path d="M940 300c30-85 92-130 205-162-29 79-85 132-205 162Z" fill="#059669" opacity=".5"/>
+</svg>

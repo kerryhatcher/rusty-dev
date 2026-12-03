@@ -171,7 +171,7 @@ cargo install --locked just cargo-nextest cargo-semver-checks cargo-audit cargo-
 Commit `Cargo.lock` for applications. For libraries, refer to
 [Lockfile management](dependencies.md#lockfile-management).
 
-```gitignore
+```text
 # Files from Cargo
 debug
 target

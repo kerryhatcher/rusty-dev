@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 80" role="img" aria-labelledby="title">
+  <title id="title">rusty-dev</title>
+  <rect x="2" y="2" width="76" height="76" rx="15" fill="#064e3b"/>
+  <path d="m20 25 16 15-16 15m27 0h15" fill="none" stroke="#6ee7b7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="96" y="56" fill="#059669" font-family="system-ui, sans-serif" font-size="44" font-weight="700">rusty-dev</text>
+</svg>

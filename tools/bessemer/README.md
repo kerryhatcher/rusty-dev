@@ -108,7 +108,7 @@ It compiles and passes its tests, but it can have loose dependencies, CI
 actions that anyone can change, no security policy, and no way to prove what
 it shipped.
 
-The [rusty-dev guides](https://github.com/kerryhatcher/rusty-dev) describe how
+The [rusty-dev guides](https://github.com/kerryhatcher/rusty-dev/blob/main/index.md) describe how
 to set up a production Rust project. **bessemer turns those guides into a
 check** that you can run in seconds, on your laptop or in CI:
 
