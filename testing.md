@@ -115,6 +115,8 @@ fn valid_input_prints_configured_name() {
   `cargo machete --with-metadata` instead. Refer to
   [Unused dependencies](dependencies.md#unused-dependencies).
 
+Bessemer checks test use with `testing/nextest` (L2) and `testing/coverage` (L2).
+
 ## Property-based testing
 
 Use [`proptest`](https://docs.rs/proptest) for parsers, state machines, and
@@ -133,6 +135,8 @@ proptest! {
 }
 ```
 
+Bessemer checks for a dev-dependency with `testing/property-tests` (L3).
+
 ## Mutation testing, coverage, and `unsafe` verification
 
 - [`cargo-mutants`](https://mutants.rs/) changes the code and checks if the test
@@ -147,6 +151,8 @@ proptest! {
   Miri can identify aliasing violations, uninitialized reads, and incorrect
   pointer provenance. For critical invariants, you can use bounded model checking
   with [Kani](https://model-checking.github.io/kani/).
+
+Bessemer checks mutation testing with `testing/mutation` (L3).
 
 ## Regression tests
 

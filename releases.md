@@ -358,10 +358,10 @@ GitHub Actions no longer has `macos-14`.
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-22.04
+          - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             archive_ext: tar.gz
-          - runner: ubuntu-22.04-arm
+          - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             archive_ext: tar.gz
           - runner: macos-15
@@ -377,10 +377,26 @@ GitHub Actions no longer has `macos-14`.
 
 ### Target platforms and libraries
 
-- GNU binaries from `ubuntu-22.04` link to an earlier version of `glibc`
-  than binaries from `ubuntu-24.04`. This can make the binaries compatible
-  with earlier Linux distributions. For static Linux binaries without
-  `glibc`, use `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`.
+- GNU binaries need the `glibc` version of the machine that built them, or a
+  newer one. The `ubuntu-24.04` runners have `glibc` 2.39, so a binary built
+  there does not run on older distributions. GitHub deprecated the
+  `ubuntu-22.04` and `ubuntu-22.04-arm` runner images on 2026-09-17 and
+  retires them on 2027-04-17
+  ([actions/runner-images#14254](https://github.com/actions/runner-images/issues/14254)),
+  so do not use them to get an older `glibc`. Use one of these instead:
+  - Set the `glibc` floor with
+    [`cargo-zigbuild`](https://github.com/rust-cross/cargo-zigbuild/), for
+    example `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28`.
+    A test build with `.2.28` needed no symbol newer than `GLIBC_2.28` and
+    ran on Debian 10 (`glibc` 2.28). To keep the dependency record that the
+    next section requires, run `cargo auditable zigbuild` instead. A test
+    build with that command embedded the record, and `rust-audit-info` read it.
+  - Build in a pinned container image of the oldest distribution you support.
+    A test build in `rust:1-bullseye` (`glibc` 2.31) needed no symbol newer
+    than `GLIBC_2.30`. Pin the image by digest.
+  - For static Linux binaries without `glibc`, use
+    `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`. A test
+    `cargo zigbuild` musl build had no dynamic dependencies.
 - Rust moved Intel macOS (`x86_64-apple-darwin`) to Tier 2 in Rust 1.90.
   The Rust project builds standard library files for this target. The
   project no longer does automated tests on Intel macOS. If you build for

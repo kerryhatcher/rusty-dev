@@ -82,7 +82,7 @@ Pin the compiler channel and cross-compilation targets in
 ```toml
 # rust-toolchain.toml
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 targets = [
   "thumbv7em-none-eabihf",       # Cortex-M4F or M7F with an FPU only
@@ -334,7 +334,8 @@ before you flash hardware.
   Refer to [Release automation](releases.md).
 - For safety-critical industrial, automotive, or medical products (for example,
   IEC 61508 or ISO 26262), evaluate a qualified Rust compiler toolchain such as
-  [Ferrocene](https://ferrocene.dev/).
+  [Ferrocene](https://ferrocene.dev/). Refer to
+  [Safety-critical Rust](safety-critical.md).
 
 ## Operating-system and POSIX references
 
