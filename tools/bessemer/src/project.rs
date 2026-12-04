@@ -247,6 +247,14 @@ impl Project {
         out
     }
 
+    pub(crate) fn property_workspace(&self) -> (Option<toml::Table>, Vec<Member>) {
+        match &self.manifest {
+            Some(m) if m.contains_key("workspace") => (Some(m.clone()), self.members.clone()),
+            Some(m) => load_project_members(&self.root, m, &mut Vec::new()),
+            None => (None, Vec::new()),
+        }
+    }
+
     /// Text of every workflow, joined. Useful for keyword checks.
     #[must_use]
     pub fn workflow_text(&self) -> String {
@@ -591,6 +599,89 @@ fn workspace_contains(root: &Path, manifest: &toml::Table, wanted: &Path) -> boo
     false
 }
 
+// Keep the scanned crate as the project root while including its owning workspace.
+fn load_project_members(
+    root: &Path,
+    manifest: &toml::Table,
+    errors: &mut Vec<(PathBuf, String)>,
+) -> (Option<toml::Table>, Vec<Member>) {
+    let absolute = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let explicit = manifest
+        .get("package")
+        .and_then(|p| p.get("workspace"))
+        .and_then(toml::Value::as_str);
+    let candidates: Vec<PathBuf> = if let Some(path) = explicit {
+        vec![absolute.join(path)]
+    } else {
+        absolute
+            .ancestors()
+            .skip(1)
+            .map(Path::to_path_buf)
+            .collect()
+    };
+    for candidate in candidates {
+        let candidate = fs::canonicalize(&candidate).unwrap_or(candidate);
+        let Some(ws) = read_small_text(&candidate.join("Cargo.toml"))
+            .and_then(|s| s.parse::<toml::Table>().ok())
+        else {
+            continue;
+        };
+        let Some(workspace) = ws.get("workspace") else {
+            continue;
+        };
+        if explicit.is_none() {
+            let Ok(relative) = absolute.strip_prefix(&candidate) else {
+                continue;
+            };
+            if workspace_excludes(workspace, relative) {
+                continue;
+            }
+            if !workspace_contains(&candidate, &ws, relative) {
+                break;
+            }
+        }
+        let Some(common) = absolute.ancestors().find(|a| candidate.starts_with(a)) else {
+            continue;
+        };
+        let Ok(from_common) = absolute.strip_prefix(common) else {
+            continue;
+        };
+        let Ok(to_workspace) = candidate.strip_prefix(common) else {
+            continue;
+        };
+        let prefix: PathBuf = from_common
+            .components()
+            .map(|_| std::ffi::OsStr::new(".."))
+            .chain(
+                to_workspace
+                    .components()
+                    .map(std::path::Component::as_os_str),
+            )
+            .collect();
+        let mut ws_errors = Vec::new();
+        let mut members = load_members(&candidate, &ws, &mut ws_errors);
+        if ws.contains_key("package") {
+            members.push(Member {
+                dir: PathBuf::new(),
+                manifest: ws.clone(),
+            });
+        }
+        errors.extend(
+            ws_errors
+                .into_iter()
+                .map(|(path, error)| (prefix.join(path), error)),
+        );
+        members.retain(|m| {
+            fs::canonicalize(candidate.join(&m.dir)).ok().as_deref() != Some(absolute.as_path())
+        });
+        for member in &mut members {
+            member.dir = prefix.join(&member.dir);
+        }
+        return (Some(ws), members);
+    }
+    (None, Vec::new())
+}
+
 fn load_members(
     root: &Path,
     manifest: &toml::Table,
@@ -659,6 +750,7 @@ fn add_implicit_members(
     errors: &mut Vec<(PathBuf, String)>,
 ) {
     let ws = Some(root_manifest);
+    let workspace = root_manifest.get("workspace");
     let mut queue: Vec<(PathBuf, Vec<PathBuf>)> = vec![(
         PathBuf::new(),
         path_dependencies(root_manifest, Path::new(""), ws),
@@ -670,8 +762,10 @@ fn add_implicit_members(
     );
     while let Some((_, deps)) = queue.pop() {
         for dir in deps {
+            // Cargo excludes everything under an excluded path, not only that directory.
             if dir.as_os_str().is_empty()
                 || excluded.contains(&dir)
+                || workspace.is_some_and(|w| workspace_excludes(w, &dir))
                 || members.iter().any(|m| m.dir == dir)
             {
                 continue;

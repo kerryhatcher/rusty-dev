@@ -48,7 +48,7 @@ Pin the compiler channel and cross-compilation targets in `rust-toolchain.toml`:
 
 ```toml
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 targets = [
   "thumbv7em-none-eabihf",       # Cortex-M4F or M7F with an FPU only
