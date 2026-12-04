@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: ['*.md', 'web/**', '.github/workflows/validate.yml']
+    paths: ['*.[mM][dD]', 'web/**', '.github/workflows/validate.yml']
   workflow_dispatch:
 
 permissions:
@@ -35,8 +35,11 @@ jobs:
           fi
 
           if [ "$EVENT_NAME" = pull_request ]; then
-            base="$PR_BASE_SHA"
             head="$PR_HEAD_SHA"
+            if ! base="$(git merge-base "$PR_BASE_SHA" "$head")"; then
+              echo "Could not determine pull request merge base" >&2
+              exit 1
+            fi
           else
             base="$PUSH_BEFORE_SHA"
             head="$PUSH_HEAD_SHA"
@@ -47,21 +50,28 @@ jobs:
             exit 0
           fi
 
+          changed_files="$(mktemp)"
+          trap 'rm -f "$changed_files"' EXIT
+          if ! git diff --no-renames --name-only -z "$base" "$head" > "$changed_files"; then
+            echo "Could not detect changed files" >&2
+            exit 1
+          fi
+
           relevant=false
-          while IFS= read -r file; do
+          while IFS= read -r -d '' file; do
             case "$file" in
-              *.md)
+              web/*|.github/workflows/validate.yml)
+                relevant=true
+                break
+                ;;
+              *.[mM][dD])
                 if [[ "$file" != */* ]]; then
                   relevant=true
                   break
                 fi
                 ;;
-              web/*|.github/workflows/validate.yml)
-                relevant=true
-                break
-                ;;
             esac
-          done < <(git diff --name-only "$base" "$head")
+          done < "$changed_files"
 
           echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
 
