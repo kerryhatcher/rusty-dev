@@ -206,21 +206,13 @@ impl Project {
                 continue;
             };
             let relative = root.strip_prefix(ancestor).unwrap_or(&root);
-            let matches = |key: &str| {
-                workspace
-                    .get(key)
-                    .and_then(toml::Value::as_array)
-                    .is_some_and(|entries| {
-                        entries.iter().filter_map(toml::Value::as_str).any(|entry| {
-                            expand_member(ancestor, entry, &mut Vec::new())
-                                .iter()
-                                .any(|dir| normalize_relative(dir).as_deref() == Some(relative))
-                        })
-                    })
-            };
-            if matches("members") && !matches("exclude") {
+            if workspace_excludes(workspace, relative) {
+                continue;
+            }
+            if workspace_contains(ancestor, &manifest, relative) {
                 return ancestor.join("target");
             }
+            // Cargo selects the first non-excluding root, then validates membership.
             break;
         }
         root.join("target")
@@ -534,6 +526,57 @@ fn path_dependencies(
         }
     }
     out
+}
+
+// Cargo compares literal exclude and member paths as prefixes, without glob expansion.
+fn workspace_excludes(workspace: &toml::Value, dir: &Path) -> bool {
+    let has_prefix = |key: &str| {
+        workspace
+            .get(key)
+            .and_then(toml::Value::as_array)
+            .is_some_and(|entries| {
+                entries.iter().filter_map(toml::Value::as_str).any(|entry| {
+                    normalize_relative(Path::new(entry))
+                        .is_some_and(|prefix| dir.starts_with(prefix))
+                })
+            })
+    };
+    has_prefix("exclude") && !has_prefix("members")
+}
+
+// Resolve only ownership for the target-directory rule, without changing project member loading.
+fn workspace_contains(root: &Path, manifest: &toml::Table, wanted: &Path) -> bool {
+    let Some(workspace) = manifest.get("workspace") else {
+        return false;
+    };
+    let mut queue = vec![PathBuf::new()];
+    if let Some(entries) = workspace.get("members").and_then(toml::Value::as_array) {
+        for entry in entries.iter().filter_map(toml::Value::as_str) {
+            queue.extend(expand_member(root, entry, &mut Vec::new()));
+        }
+    }
+    let mut visited = std::collections::HashSet::new();
+    while let Some(dir) = queue.pop() {
+        let Some(dir) = normalize_relative(&dir) else {
+            continue;
+        };
+        if !visited.insert(dir.clone()) || workspace_excludes(workspace, &dir) {
+            continue;
+        }
+        let member_manifest = if dir.as_os_str().is_empty() {
+            Some(manifest.clone())
+        } else {
+            read_small_text(&root.join(&dir).join("Cargo.toml"))
+                .and_then(|text| text.parse::<toml::Table>().ok())
+        };
+        if let Some(member_manifest) = member_manifest {
+            if dir == wanted {
+                return true;
+            }
+            queue.extend(path_dependencies(&member_manifest, &dir, Some(manifest)));
+        }
+    }
+    false
 }
 
 fn load_members(

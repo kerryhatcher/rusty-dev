@@ -637,6 +637,154 @@ fn workspace_member_uses_workspace_target_for_gitignore() {
 }
 
 #[test]
+fn cargo_workspace_target_matches_gitignore_for_implicit_and_excluded_crates() {
+    for (implicit, ignore, expected) in [
+        (true, "/target\n", "pass"),
+        (true, "/internal/helper/target/\n", "fail"),
+        (false, "/target\n", "fail"),
+        (false, "/packages/standalone/demo/target/\n", "pass"),
+    ] {
+        let d = project_dir();
+        let root = d.path();
+        let write_crate = |dir: &str, name: &str, dependencies: &str| {
+            let path = root.join(dir);
+            fs::create_dir_all(path.join("src")).unwrap();
+            fs::write(path.join("src/lib.rs"), "").unwrap();
+            fs::write(
+                path.join("Cargo.toml"),
+                format!(
+                    "[package]\nname='{name}'\nversion='0.1.0'\nedition='2021'\n{dependencies}"
+                ),
+            )
+            .unwrap();
+        };
+        let project = if implicit {
+            fs::write(
+                root.join("Cargo.toml"),
+                "[workspace]\nmembers=['crates/demo']\nresolver='2'\n",
+            )
+            .unwrap();
+            write_crate(
+                "crates/demo",
+                "demo",
+                "[dependencies]\nbridge={path='../../internal/bridge'}\n",
+            );
+            write_crate(
+                "internal/bridge",
+                "bridge",
+                "[dependencies]\nhelper={path='../helper'}\n",
+            );
+            write_crate("internal/helper", "helper", "");
+            root.join("internal/helper")
+        } else {
+            fs::write(root.join("Cargo.toml"), "[workspace]\nmembers=['packages/*/*']\nexclude=['packages/standalone']\nresolver='2'\n").unwrap();
+            write_crate("packages/active/app", "app", "");
+            write_crate("packages/standalone/demo", "demo", "");
+            root.join("packages/standalone/demo")
+        };
+        fs::write(root.join(".gitignore"), ignore).unwrap();
+        let metadata = std::process::Command::new("cargo")
+            .args([
+                "metadata",
+                "--no-deps",
+                "--format-version",
+                "1",
+                "--offline",
+            ])
+            .current_dir(&project)
+            .env_remove("CARGO_TARGET_DIR")
+            .output()
+            .unwrap();
+        assert!(
+            metadata.status.success(),
+            "{}",
+            String::from_utf8_lossy(&metadata.stderr)
+        );
+        let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
+        let cargo_target = PathBuf::from(metadata["target_directory"].as_str().unwrap());
+        let expected_target = if implicit {
+            root.join("target")
+        } else {
+            project.join("target")
+        };
+        assert_eq!(cargo_target, expected_target);
+        let output = cmd()
+            .arg(&project)
+            .args(["--format", "json", "--fail-on", "never"])
+            .assert()
+            .success();
+        let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+        let finding = value["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "local-dev/gitignore-target")
+            .unwrap();
+        assert_eq!(finding["status"], expected, "{ignore}");
+    }
+}
+
+#[test]
+fn workspace_discovery_continues_above_excluding_workspace() {
+    let d = project_dir();
+    let root = d.path();
+    let project = root.join("inner/excluded/demo");
+    fs::create_dir_all(project.join("src")).unwrap();
+    fs::write(project.join("src/lib.rs"), "").unwrap();
+    fs::write(
+        project.join("Cargo.toml"),
+        "[package]\nname='demo'\nversion='0.1.0'\nedition='2021'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers=['inner/excluded/demo']\nresolver='2'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("inner/Cargo.toml"),
+        "[workspace]\nexclude=['excluded']\nresolver='2'\n",
+    )
+    .unwrap();
+    fs::write(root.join(".gitignore"), "/target\n").unwrap();
+    let metadata = std::process::Command::new("cargo")
+        .args([
+            "metadata",
+            "--no-deps",
+            "--format-version",
+            "1",
+            "--offline",
+        ])
+        .current_dir(&project)
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    assert!(
+        metadata.status.success(),
+        "{}",
+        String::from_utf8_lossy(&metadata.stderr)
+    );
+    let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
+    assert_eq!(
+        PathBuf::from(metadata["target_directory"].as_str().unwrap()),
+        root.join("target")
+    );
+    let output = cmd()
+        .arg(&project)
+        .args(["--format", "json", "--fail-on", "never"])
+        .assert()
+        .success();
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let finding = value["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == "local-dev/gitignore-target")
+        .unwrap();
+    assert_eq!(finding["status"], "pass");
+}
+
+#[test]
 fn nested_workflow_errors_do_not_rewrite_member_manifest_errors() {
     let d = project_dir();
     let root = d.path();
