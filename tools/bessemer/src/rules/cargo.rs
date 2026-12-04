@@ -65,12 +65,12 @@ fn pkg_str<'a>(m: &'a Table, root: Option<&'a Table>, key: &str) -> Option<&'a s
 fn each_package_value(
     p: &Project,
     keys: &[&str],
-    fix: &str,
-    check: impl Fn(&Table, Option<&Table>, &[&str]) -> Option<String>,
+    check: impl Fn(&Table, Option<&Table>, &[&str]) -> Option<(String, String)>,
 ) -> Outcome {
     let root = p.manifest.as_ref();
     let mut missing_workspace = Vec::new();
     let mut problems = Vec::new();
+    let mut fixes = Vec::new();
     let mut seen = 0;
     for (path, m) in p.all_manifests() {
         if !m.contains_key("package") {
@@ -90,8 +90,9 @@ fn each_package_value(
                 missing_workspace.push(*key);
             }
         }
-        if let Some(detail) = check(m, root, &missing) {
+        if let Some((detail, fix)) = check(m, root, &missing) {
             problems.push(format!("{}: {detail}", slash(&path)));
+            fixes.push(format!("{}: {fix}", slash(&path)));
         }
     }
     if seen == 0 {
@@ -101,10 +102,6 @@ fn each_package_value(
         return Outcome::Pass;
     }
     let member_problems = !problems.is_empty();
-    let mut fixes = Vec::new();
-    if member_problems {
-        fixes.push(fix.to_string());
-    }
     for key in missing_workspace {
         problems.push(format!("Cargo.toml: {key} is inherited from the workspace, but [workspace.package].{key} is not set"));
         fixes.push(format!(
@@ -129,52 +126,58 @@ fn lint_table<'a>(m: &'a Table, root: Option<&'a Table>, group: &str) -> Option<
 }
 
 fn edition_2024(p: &Project) -> Outcome {
-    each_package_value(
-        p,
-        &["edition"],
-        "Set `edition = \"2024\"` in [package].",
-        |m, root, missing| match pkg_str(m, root, "edition") {
+    each_package_value(p, &["edition"], |m, root, missing| {
+        match pkg_str(m, root, "edition") {
             Some("2024") => None,
-            Some(other) => Some(format!("edition is {other}")),
+            Some(other) => Some((
+                format!("edition is {other}"),
+                "Set `edition = \"2024\"` in [package].".to_string(),
+            )),
             None if missing.contains(&"edition") => None,
-            None => Some("edition is not set".to_string()),
-        },
-    )
+            None => Some((
+                "edition is not set".to_string(),
+                "Set `edition = \"2024\"` in [package].".to_string(),
+            )),
+        }
+    })
 }
 
 fn rust_version(p: &Project) -> Outcome {
-    each_package_value(
-        p,
-        &["rust-version"],
-        "Set `rust-version` in [package] to your MSRV.",
-        |m, root, missing| {
-            if pkg_value(m, root, "rust-version").is_none() && !missing.contains(&"rust-version") {
-                Some("rust-version is not set".to_string())
-            } else {
-                None
-            }
-        },
-    )
+    each_package_value(p, &["rust-version"], |m, root, missing| {
+        if pkg_value(m, root, "rust-version").is_none() && !missing.contains(&"rust-version") {
+            Some((
+                "rust-version is not set".to_string(),
+                "Set `rust-version` in [package] to your MSRV.".to_string(),
+            ))
+        } else {
+            None
+        }
+    })
 }
 
 fn metadata(p: &Project) -> Outcome {
     let keys = ["description", "license", "repository"];
-    each_package_value(
-        p,
-        &keys,
-        "Set `description`, `license`, and `repository` in [package].",
-        |m, root, inherited_missing| {
-            let missing: Vec<&str> = keys
-                .into_iter()
-                .filter(|k| !inherited_missing.contains(k) && pkg_value(m, root, k).is_none())
-                .collect();
-            if missing.is_empty() {
-                None
-            } else {
-                Some(format!("missing {}", missing.join(", ")))
-            }
-        },
-    )
+    each_package_value(p, &keys, |m, root, inherited_missing| {
+        let missing: Vec<&str> = keys
+            .into_iter()
+            .filter(|k| !inherited_missing.contains(k) && pkg_value(m, root, k).is_none())
+            .collect();
+        if missing.is_empty() {
+            None
+        } else {
+            Some((
+                format!("missing {}", missing.join(", ")),
+                format!(
+                    "Set {} in [package].",
+                    missing
+                        .iter()
+                        .map(|key| format!("`{key}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ))
+        }
+    })
 }
 
 /// True when the SPDX expression offers exactly the alternatives MIT and Apache-2.0, in any order.
@@ -197,17 +200,20 @@ fn is_mit_or_apache(expr: &str) -> bool {
 }
 
 fn license_dual(p: &Project) -> Outcome {
-    each_package_value(
-        p,
-        &["license"],
-        "Set `license = \"MIT OR Apache-2.0\"`.",
-        |m, root, missing| match pkg_str(m, root, "license") {
+    each_package_value(p, &["license"], |m, root, missing| {
+        match pkg_str(m, root, "license") {
             Some(l) if is_mit_or_apache(l) => None,
-            Some(other) => Some(format!("license is {other}")),
+            Some(other) => Some((
+                format!("license is {other}"),
+                "Set `license = \"MIT OR Apache-2.0\"`.".to_string(),
+            )),
             None if missing.contains(&"license") => None,
-            None => Some("license is not set".to_string()),
-        },
-    )
+            None => Some((
+                "license is not set".to_string(),
+                "Set `license = \"MIT OR Apache-2.0\"`.".to_string(),
+            )),
+        }
+    })
 }
 
 fn forbid_unsafe(p: &Project) -> Outcome {
@@ -464,7 +470,10 @@ mod tests {
             "{message}"
         );
         assert!(
-            fix.contains("[workspace.package].description") && fix.contains("[package]"),
+            fix.contains("a/Cargo.toml: Set `repository` in [package].")
+                && fix.contains("[workspace.package].description")
+                && !fix.contains("`description`")
+                && !fix.contains("`license`"),
             "{fix}"
         );
     }
