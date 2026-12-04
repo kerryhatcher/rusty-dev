@@ -135,7 +135,9 @@ Use `sqlx::query!` and `sqlx::query_as!` for compile-time SQL and type checking:
 ## Container Packaging
 
 - Use multi-stage builds with **`cargo-chef`** to cache dependency builds separately from source changes.
-- Copy only the compiled binary into a minimal runtime image (Distroless or `debian:bookworm-slim` + `ca-certificates`).
+- Copy only the compiled binary into a minimal runtime image (`gcr.io/distroless/cc-debian13:nonroot` for glibc builds, `distroless/static` or `scratch` for static musl builds). A `-slim` Debian image has the same packages and vulnerabilities as the full image.
 - Pin base images by **SHA-256 digest** in the `Dockerfile`.
 - Run as a **non-root user** with a **read-only root filesystem**.
-- Scan images with Trivy and publish a container SBOM and SLSA provenance attestation.
+- Scan images with Trivy and publish a container SBOM and SLSA provenance attestation. Build with `cargo auditable` so the SBOM lists the Rust crates.
+- Keep the runtime's default seccomp profile; never use `--privileged`. For multi-arch images, cross-compile on `$BUILDPLATFORM` (cargo-zigbuild or `tonistiigi/xx`) or use native arm64 runners; do not compile under QEMU.
+- For systemd deployments, ship a hardened unit (`NoNewPrivileges=`, `ProtectSystem=strict`, `PrivateTmp=`, `CapabilityBoundingSet=`, `SystemCallFilter=@system-service`) and check it with `systemd-analyze security --offline --threshold`.

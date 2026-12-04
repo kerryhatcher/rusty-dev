@@ -165,12 +165,18 @@ Use multi-stage container builds with [`cargo-chef`](https://github.com/LukeMath
 to cache dependency compilation separately from application source changes.
 
 - Copy only the compiled binary into a minimal runtime image such as Distroless
-  or `debian:bookworm-slim` with `ca-certificates`.
+  such as `gcr.io/distroless/cc-debian13:nonroot`. A `-slim` Debian image
+  contains the same packages and vulnerabilities as the full image.
 - Operate the container as a non-root user with a read-only root filesystem.
 - Pin base images by SHA-256 digest in the `Dockerfile`.
 - Scan container images with Trivy and publish a container SBOM and provenance
   attestation. Refer to [Security scanning](security-scanning.md) and
   [Release automation](releases.md).
+- Keep the default seccomp profile of the container runtime. Do not use
+  `--privileged`. If you deploy with systemd instead of containers, use a
+  hardened unit. Refer to [Sandboxing and confinement](sandboxing.md).
+- For multi-architecture images, Linux packages, and image signing, refer to
+  [Packaging and distribution](packaging.md).
 
 ## Further reading
 

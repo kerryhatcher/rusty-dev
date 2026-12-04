@@ -160,7 +160,7 @@ mod tests {
 ## Packaging and distribution
 
 - Build precompiled archives for `x86_64` and `aarch64` targets on Linux, macOS,
-  and Windows. Tools such as [`cargo-dist`](https://opensource.axo.dev/cargo-dist/)
+  and Windows. Tools such as [`dist`](https://axodotdev.github.io/cargo-dist/)
   generate GitHub Actions workflows, shell installers, PowerShell installers, and
   Homebrew formulas.
 - Include generated shell completions and `man` pages in each release archive.
@@ -169,6 +169,8 @@ mod tests {
   [Release automation](releases.md).
 - Configure `[package.metadata.binstall]` if users install the binary with
   [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall).
+- For Linux packages, Homebrew, winget, Scoop, and code signing, refer to
+  [Packaging and distribution](packaging.md).
 
 ## Further reading
 
@@ -177,4 +179,4 @@ mod tests {
 - [NO_COLOR standard](https://no-color.org/)
 - [clap documentation](https://docs.rs/clap)
 - [Ratatui documentation](https://ratatui.rs/)
-- [cargo-dist documentation](https://opensource.axo.dev/cargo-dist/)
+- [dist documentation](https://axodotdev.github.io/cargo-dist/)

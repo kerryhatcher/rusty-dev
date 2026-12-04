@@ -98,6 +98,7 @@ cargo test --doc --all-features --locked   # omit if package has no library targ
   3. `cargo vet --locked` — First-party or imported (`google`, `mozilla`, `isrg`, `bytecode-alliance`) audits or time-boxed exemptions with owner and review date.
   4. `trivy fs --scanners vuln,secret --exit-code 1 --skip-dirs target .` & `zizmor .github/workflows` — Secrets, filesystem vulnerabilities, and GitHub Actions security flaws.
 - **Secure Rust coding**: Check security-sensitive integer math with `.checked_*()` / `.saturating_*()` / `TryFrom` (or `overflow-checks = true` in `[profile.release]`). Use `cap-std` for capability-based filesystem access, `rustls` for TLS, `zeroize`/`secrecy` for key material, and `subtle` for constant-time comparisons.
+- **Sandboxing**: On Linux, apply the sandbox in the binary (never in a library) before any thread or async runtime starts: `PR_SET_NO_NEW_PRIVS`, then Landlock (`landlock` crate; use `HardRequirement` for rights you depend on and test that the status is `FullyEnforced`), then seccomp (`seccompiler`). glibc and musl builds, and x86_64 and aarch64 builds, need different syscall allowlists. Ship a hardened systemd unit and gate it in CI with `systemd-analyze security --offline --threshold`. Do not depend on firejail.
 
 For `deny.toml`, `supply-chain/config.toml`, `.github/dependabot.yml`, `SECURITY.md`, and security scanning setup, read `references/supply-chain-and-security.md`.
 
@@ -107,6 +108,7 @@ For `deny.toml`, `supply-chain/config.toml`, `.github/dependabot.yml`, `SECURITY
 - **Conventional Commits**: Enforce via `pr-title.yml` and squash-merge using PR title only (`PR_TITLE` + `BLANK` body). Use `!` in the header (`feat!:`, `refactor(api)!:`) for breaking changes; never rely solely on a `BREAKING CHANGE:` footer.
 - **Automated releases**: Use `release-plz` with OIDC Trusted Publishing to crates.io (no long-lived `CARGO_REGISTRY_TOKEN`). Never manually edit `version` in `Cargo.toml` or `CHANGELOG.md`.
 - **Release artifacts**: Build with `cargo-auditable` and `--locked`; publish SHA-256 checksums, a CISA 2026-compliant SBOM, and SLSA build provenance attestations.
+- **Packaging**: Treat `{bin}-{target}.tar.gz`/`.zip` archives as the source for every other channel (`.deb` via `cargo-deb`, `.rpm` via `cargo-generate-rpm`, Homebrew, winget, Scoop, containers). To add `dist` installers to a `release-plz` workflow, set `git_release_draft = true` in release-plz and `create-release = false` in dist. Sign before you checksum and attest. Run the winget job after the release is published.
 - **Governance**: Dual-license `MIT OR Apache-2.0` (`LICENSE-MIT` + `LICENSE-APACHE`), publish `SECURITY.md` with private vulnerability reporting and RustSec disclosure steps, protect `main` and `v*` tags with GitHub Rulesets, and define `CODEOWNERS` for `.github/workflows/`, `deny.toml`, `supply-chain/`, `SECURITY.md`, crypto, and `unsafe` modules.
 
 For CI workflow YAML, `pr-title.yml`, `release-plz` config, and release verification steps, read `references/ci-and-releases.md`.

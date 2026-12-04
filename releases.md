@@ -388,6 +388,8 @@ GitHub Actions no longer has `macos-14`.
 - To generate installers, use [`dist`](https://github.com/axodotdev/cargo-dist)
   with `release-plz`. The tool can generate shell and PowerShell installers,
   Homebrew formulas, and MSI packages. Its previous name was `cargo-dist`.
+  For package formats, package managers, and code signing, refer to
+  [Packaging and distribution](packaging.md).
 
 ### Dependency records with `cargo-auditable`
 

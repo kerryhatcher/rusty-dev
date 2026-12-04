@@ -20,6 +20,9 @@ Edition 2024 Rust projects.
   Its `Dir` handles use facilities such as `openat2` or `O_RESOLVE_BENEATH`.
   A capability API can prevent path traversal and races during symlink resolution
   without manual checks of path strings.
+- Confine the process with operating system controls. On Linux, apply
+  Landlock and seccomp at startup, and ship a hardened systemd unit or
+  container configuration. Refer to [Sandboxing and confinement](sandboxing.md).
 - Set limits before you parse external input. Limit payload size, allocation,
   recursion depth, decompression ratio, timeouts, and concurrency. Do not use
   `unwrap`, `expect`, or unchecked slice indexing on untrusted input.

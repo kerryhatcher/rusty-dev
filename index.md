@@ -21,9 +21,11 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 - [Testing strategy](testing.md) — Test types, test tools, and tests for `unsafe` code
 - [Supply chain security](supply-chain.md) — Dependency checks with `cargo-deny`, `cargo-vet`, and `cargo-audit`
 - [Security scanning](security-scanning.md) — Scans for secrets, vulnerabilities, workflow errors, and `unsafe` code
+- [Sandboxing and confinement](sandboxing.md) — Landlock, seccomp, systemd hardening, SELinux, AppArmor, and sandboxes on other operating systems
 - [Minimum supported Rust version](msrv.md) — Version policy, Cargo Resolver v3, and CI checks
 - [CI/CD pipeline](ci-cd.md) — GitHub Actions jobs, test platforms, and action versions
 - [Release automation](releases.md) — Release pull requests, Trusted Publishing, and release verification
+- [Packaging and distribution](packaging.md) — Linux packages, Homebrew, Windows installers, package managers, containers, and code signing
 - [Dependency management](dependencies.md) — Dependabot, minimum publication age, and the lockfile
 - [Local development](local-dev.md) — Tool installation, `justfile`, and contributor instructions
 - [Security policy](security-policy.md) — Private vulnerability reports, response times, and RustSec advisories

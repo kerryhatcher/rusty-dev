@@ -85,7 +85,7 @@ Automate packaging and signing in release workflows so operating systems do not 
 | Platform | Formats | Signing & verification requirement |
 |----------|---------|------------------------------------|
 | **macOS** | `.app`, `.dmg` | Sign with a Developer ID Application certificate (`codesign`) and notarize with Apple (`notarytool`). |
-| **Windows** | `.msi`, NSIS `.exe` | Sign with an Authenticode certificate (EV or cloud HSM such as Azure Trusted Signing). |
+| **Windows** | `.msi`, NSIS `.exe`, MSIX | Sign with an Authenticode certificate in a cloud HSM such as Azure Artifact Signing (EV certificates no longer bypass SmartScreen), or ship MSIX through the Microsoft Store, which signs the package. |
 | **Linux** | `.deb`, `.rpm`, AppImage, Flatpak | Sign package repositories or publish GPG signatures and SHA-256 checksums. |
 
 - Store signing certificates and Apple API keys in protected CI secrets with environment approval gates.
