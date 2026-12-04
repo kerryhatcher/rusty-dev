@@ -36,10 +36,10 @@ fn release_plz(p: &Project) -> Outcome {
 
 /// Visit every value in a YAML document.
 fn walk_yaml<'a>(
-    v: &'a serde_yaml_ng::Value,
-    f: &mut impl FnMut(Option<&'a str>, &'a serde_yaml_ng::Value),
+    v: &'a saphyr::YamlOwned,
+    f: &mut impl FnMut(Option<&'a str>, &'a saphyr::YamlOwned),
 ) {
-    use serde_yaml_ng::Value;
+    use saphyr::YamlOwned as Value;
     match v {
         Value::Mapping(m) => {
             for (k, child) in m {

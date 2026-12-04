@@ -51,7 +51,7 @@ fn justfile_runs(p: &Project, subcommand: &str) -> bool {
 
 /// True when an `if:` value is literally false, or, for a scheduled run, compares the
 /// event name with an event other than `schedule`. Other expressions might be true.
-fn condition_excludes(cond: Option<&serde_yaml_ng::Value>, scheduled: bool) -> bool {
+fn condition_excludes(cond: Option<&saphyr::YamlOwned>, scheduled: bool) -> bool {
     let Some(cond) = cond else { return false };
     if cond.as_bool() == Some(false) {
         return true;
@@ -94,21 +94,25 @@ fn condition_excludes(cond: Option<&serde_yaml_ng::Value>, scheduled: bool) -> b
 /// True when a step that runs `cargo <subcommand>` is not disabled. Jobs and steps with a
 /// disabled `if:` do not count. With `scheduled`, neither do those limited to another event.
 fn workflow_runs(w: &crate::project::Workflow, subcommand: &str, scheduled: bool) -> bool {
-    let Some(jobs) = w.doc.get("jobs").and_then(serde_yaml_ng::Value::as_mapping) else {
+    let Some(jobs) = w
+        .doc
+        .as_mapping_get("jobs")
+        .and_then(saphyr::YamlOwned::as_mapping)
+    else {
         return false;
     };
     jobs.values().any(|job| {
-        if condition_excludes(job.get("if"), scheduled) {
+        if condition_excludes(job.as_mapping_get("if"), scheduled) {
             return false;
         }
-        job.get("steps")
-            .and_then(serde_yaml_ng::Value::as_sequence)
+        job.as_mapping_get("steps")
+            .and_then(saphyr::YamlOwned::as_sequence)
             .is_some_and(|steps| {
                 steps.iter().any(|step| {
-                    !condition_excludes(step.get("if"), scheduled)
+                    !condition_excludes(step.as_mapping_get("if"), scheduled)
                         && step
-                            .get("run")
-                            .and_then(serde_yaml_ng::Value::as_str)
+                            .as_mapping_get("run")
+                            .and_then(saphyr::YamlOwned::as_str)
                             .is_some_and(|run| super::ci::runs_cargo(run, subcommand))
                 })
             })

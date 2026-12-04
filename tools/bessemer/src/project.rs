@@ -1,5 +1,7 @@
 //! Project model: the files of a Rust project, read once.
 
+use saphyr::LoadableYamlNode;
+
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -67,7 +69,7 @@ pub struct Workflow {
     /// Path relative to the project root, including `..` for repository-level workflows.
     pub path: PathBuf,
     /// Parsed YAML.
-    pub doc: serde_yaml_ng::Value,
+    pub doc: saphyr::YamlOwned,
     /// Raw text.
     pub text: String,
 }
@@ -782,6 +784,149 @@ fn add_implicit_members(
     }
 }
 
+// Bound the recursion and the expanded size that Saphyr's document loader sees on
+// untrusted workflows. Saphyr clones an anchored subtree at every alias, and it
+// counts a mapping key as one node without traversing it. Both limits therefore
+// apply to the document after aliases are resolved.
+const MAX_WORKFLOW_YAML_DEPTH: usize = 100;
+const MAX_WORKFLOW_YAML_NODES: u64 = 100_000;
+/// Total scalar bytes after aliases. One long anchored scalar can repeat cheaply by node count.
+const MAX_WORKFLOW_YAML_BYTES: u64 = 16 * 1024 * 1024;
+
+/// A collection that the parser has opened and not yet closed.
+struct OpenCollection {
+    anchor: usize,
+    size: u64,
+    height: usize,
+    bytes: u64,
+}
+
+/// Adds a finished node to its parent, records it under its anchor, and applies both limits.
+fn finish_yaml_node(
+    open: &mut [OpenCollection],
+    anchors: &mut std::collections::HashMap<usize, (u64, usize, u64)>,
+    anchor: usize,
+    (size, height, bytes): (u64, usize, u64),
+) -> Result<(), String> {
+    // Anchor 0 means that the node has no anchor.
+    if anchor != 0 {
+        anchors.insert(anchor, (size, height, bytes));
+    }
+    if open.len() + height > MAX_WORKFLOW_YAML_DEPTH {
+        return Err(format!(
+            "YAML nesting exceeds {MAX_WORKFLOW_YAML_DEPTH} collections"
+        ));
+    }
+    if size > MAX_WORKFLOW_YAML_NODES {
+        return Err(format!(
+            "YAML expands to more than {MAX_WORKFLOW_YAML_NODES} nodes after aliases"
+        ));
+    }
+    if bytes > MAX_WORKFLOW_YAML_BYTES {
+        return Err(format!(
+            "YAML expands to more than {MAX_WORKFLOW_YAML_BYTES} bytes of text after aliases"
+        ));
+    }
+    if let Some(parent) = open.last_mut() {
+        parent.size = parent.size.saturating_add(size);
+        parent.bytes = parent.bytes.saturating_add(bytes);
+        parent.height = parent.height.max(height + 1);
+    }
+    Ok(())
+}
+
+fn check_workflow_yaml_depth(text: &str) -> Result<(), String> {
+    use saphyr_parser::{Event, Parser};
+    use std::collections::HashMap;
+
+    let mut parser = Parser::new_from_str(text);
+    let mut open: Vec<OpenCollection> = Vec::new();
+    // The expanded size and height of each anchored node that has ended.
+    let mut anchors: HashMap<usize, (u64, usize, u64)> = HashMap::new();
+    while let Some(event) = parser.next_event() {
+        match event.map_err(|e| e.to_string())?.0 {
+            Event::DocumentStart(_) => anchors.clear(),
+            Event::SequenceStart(anchor, tag) | Event::MappingStart(anchor, tag) => {
+                if open.len() >= MAX_WORKFLOW_YAML_DEPTH {
+                    return Err(format!(
+                        "YAML nesting exceeds {MAX_WORKFLOW_YAML_DEPTH} collections"
+                    ));
+                }
+                open.push(OpenCollection {
+                    anchor,
+                    size: 1,
+                    height: 1,
+                    // Each alias clones the tag with the node, so it counts too.
+                    bytes: tag_bytes(tag.as_deref()),
+                });
+            }
+            Event::SequenceEnd | Event::MappingEnd => {
+                if let Some(done) = open.pop() {
+                    finish_yaml_node(
+                        &mut open,
+                        &mut anchors,
+                        done.anchor,
+                        (done.size, done.height, done.bytes),
+                    )?;
+                }
+            }
+            Event::Scalar(value, _, anchor, tag) => {
+                check_tagged_scalar(&value, tag.as_deref())?;
+                let node = (1, 0, value.len() as u64 + tag_bytes(tag.as_deref()));
+                finish_yaml_node(&mut open, &mut anchors, anchor, node)?;
+            }
+            Event::Alias(id) => {
+                let node = anchors.get(&id).copied().unwrap_or((1, 0, 0));
+                finish_yaml_node(&mut open, &mut anchors, 0, node)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn tag_bytes(tag: Option<&saphyr_parser::Tag>) -> u64 {
+    tag.map_or(0, |t| (t.handle.len() + t.suffix.len()) as u64)
+}
+
+/// Reject a scalar whose core-schema tag does not fit its text, such as `!!bool invalid`.
+/// Saphyr turns these into `BadValue`, but its resolver is stricter than YAML for valid
+/// text such as `!!bool False` or `!!int 0x10`, so the check is done here instead.
+fn check_tagged_scalar(value: &str, tag: Option<&saphyr_parser::Tag>) -> Result<(), String> {
+    let Some(tag) = tag.filter(|t| t.is_yaml_core_schema()) else {
+        return Ok(());
+    };
+    let text = value.trim();
+    let ok = match tag.suffix.as_str() {
+        "bool" => matches!(text, "true" | "True" | "TRUE" | "false" | "False" | "FALSE"),
+        "int" => {
+            let digits = text.trim_start_matches(['+', '-']);
+            let (radix, body) = if let Some(h) = digits.strip_prefix("0x") {
+                (16, h)
+            } else if let Some(o) = digits.strip_prefix("0o") {
+                (8, o)
+            } else {
+                (10, digits)
+            };
+            !body.is_empty() && body.chars().all(|c| c.is_digit(radix))
+        }
+        "float" => {
+            let lower = text.trim_start_matches(['+', '-']).to_ascii_lowercase();
+            matches!(lower.as_str(), ".inf" | ".nan") || text.parse::<f64>().is_ok()
+        }
+        _ => true,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(format!(
+            "YAML value `{}` does not match its tag !!{}",
+            text.chars().take(40).collect::<String>(),
+            tag.suffix
+        ))
+    }
+}
+
 fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workflow> {
     let dir = root.join(".github/workflows");
     let Ok(rd) = fs::read_dir(&dir) else {
@@ -798,13 +943,16 @@ fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workf
     for path in paths {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
         match read_bounded(&path) {
-            Ok(text) => match serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text) {
-                Ok(doc) => out.push(Workflow {
+            Ok(text) => match check_workflow_yaml_depth(&text)
+                .and_then(|()| saphyr::YamlOwned::load_from_str(&text).map_err(|e| e.to_string()))
+            {
+                Ok(mut docs) if docs.len() == 1 => out.push(Workflow {
                     path: rel,
-                    doc,
+                    doc: docs.remove(0),
                     text,
                 }),
-                Err(e) => errors.push((rel, e.to_string())),
+                Ok(_) => errors.push((rel, "expected a single YAML document".to_string())),
+                Err(e) => errors.push((rel, e)),
             },
             Err(e) => errors.push((rel, e)),
         }
@@ -1120,6 +1268,160 @@ mod tests {
         let p = Project::load(d.path(), None).unwrap();
         assert_eq!(p.workflows.len(), 1);
         assert_eq!(p.parse_errors.len(), 1);
+    }
+
+    #[test]
+    fn deeply_nested_workflows_are_recorded_and_other_workflows_load() {
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        let mut block = String::new();
+        for i in 0..=MAX_WORKFLOW_YAML_DEPTH {
+            block.push_str(&"  ".repeat(i));
+            block.push_str("key:\n");
+        }
+        let flow = format!(
+            "{}value{}\n",
+            "[".repeat(MAX_WORKFLOW_YAML_DEPTH + 1),
+            "]".repeat(MAX_WORKFLOW_YAML_DEPTH + 1)
+        );
+        write(&d, ".github/workflows/block.yml", &block);
+        write(&d, ".github/workflows/flow.yml", &flow);
+        write(&d, ".github/workflows/ok.yml", "name: ok\n");
+
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.workflows.len(), 1);
+        assert!(p.workflows[0].path.ends_with("ok.yml"));
+        assert_eq!(p.parse_errors.len(), 2);
+        for (path, error) in &p.parse_errors {
+            assert!(path.ends_with("block.yml") || path.ends_with("flow.yml"));
+            assert!(error.contains("YAML nesting exceeds"), "{error}");
+        }
+        let allowed = format!(
+            "{}value{}",
+            "[".repeat(MAX_WORKFLOW_YAML_DEPTH),
+            "]".repeat(MAX_WORKFLOW_YAML_DEPTH)
+        );
+        assert!(check_workflow_yaml_depth(&allowed).is_ok());
+    }
+
+    #[test]
+    fn repeated_long_scalars_and_bad_values_are_recorded() {
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        // Few nodes, but about 18 MB of text after the aliases resolve.
+        let big = format!(
+            "a: &s {}\nb: [{}]\n",
+            "x".repeat(900_000),
+            vec!["*s"; 20].join(", ")
+        );
+        write(&d, ".github/workflows/big.yml", &big);
+        write(
+            &d,
+            ".github/workflows/bad.yml",
+            "permissions: !!bool invalid\n",
+        );
+        write(
+            &d,
+            ".github/workflows/ok.yml",
+            "permissions:\n  contents: read\n",
+        );
+
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.workflows.len(), 1);
+        assert!(p.workflows[0].path.ends_with("ok.yml"));
+        assert_eq!(p.parse_errors.len(), 2);
+        let big_err = p
+            .parse_errors
+            .iter()
+            .find(|(f, _)| f.ends_with("big.yml"))
+            .unwrap();
+        assert!(big_err.1.contains("bytes of text"), "{}", big_err.1);
+        let bad_err = p
+            .parse_errors
+            .iter()
+            .find(|(f, _)| f.ends_with("bad.yml"))
+            .unwrap();
+        assert!(
+            bad_err.1.contains("does not match its tag"),
+            "{}",
+            bad_err.1
+        );
+    }
+
+    #[test]
+    fn valid_tagged_scalars_load_and_tag_bytes_are_bounded() {
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        write(
+            &d,
+            ".github/workflows/ok.yml",
+            "env:\n  A: !!bool False\n  B: !!int 0x10\n  C: !!float .inf\n  D: !!str anything\n",
+        );
+        // A long tag on an anchored node, repeated by aliases.
+        let tag = "t".repeat(900_000);
+        let big = format!(
+            "a: &s !<tag:example.com,2026:{tag}> x\nb: [{}]\n",
+            vec!["*s"; 20].join(", ")
+        );
+        write(&d, ".github/workflows/big.yml", &big);
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.workflows.len(), 1);
+        assert!(p.workflows[0].path.ends_with("ok.yml"));
+        assert_eq!(p.parse_errors.len(), 1);
+        assert!(
+            p.parse_errors[0].1.contains("bytes of text"),
+            "{}",
+            p.parse_errors[0].1
+        );
+    }
+
+    #[test]
+    fn alias_expansion_is_bounded_and_other_workflows_load() {
+        use std::fmt::Write as _;
+
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        // Each level doubles the expanded size. The final alias is a mapping key,
+        // which Saphyr's loader clones without traversing.
+        let mut size = String::from("l0: &a0 [x, x]\n");
+        for i in 1..20 {
+            writeln!(size, "l{i}: &a{i} [*a{}, *a{}]", i - 1, i - 1).unwrap();
+        }
+        size.push_str("? *a19\n: v\n");
+        // A chain of single-element aliases is deeper than the literal text shows.
+        let mut chain = String::from("l0: &a0 [x]\n");
+        for i in 1..=MAX_WORKFLOW_YAML_DEPTH {
+            writeln!(chain, "l{i}: &a{i} [*a{}]", i - 1).unwrap();
+        }
+        write(&d, ".github/workflows/size.yml", &size);
+        write(&d, ".github/workflows/chain.yml", &chain);
+        write(&d, ".github/workflows/ok.yml", "name: ok\n");
+
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.workflows.len(), 1);
+        assert!(p.workflows[0].path.ends_with("ok.yml"));
+        assert_eq!(p.parse_errors.len(), 2, "{:?}", p.parse_errors);
+        for (path, error) in &p.parse_errors {
+            if path.ends_with("size.yml") {
+                assert!(error.contains("YAML expands"), "{error}");
+            } else {
+                assert!(error.contains("YAML nesting exceeds"), "{error}");
+            }
+        }
+    }
+
+    #[test]
+    fn ordinary_workflow_aliases_still_load() {
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        write(
+            &d,
+            ".github/workflows/ci.yml",
+            "name: ci\non: push\nx-step: &step\n  run: echo hi\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps: [*step, *step]\n",
+        );
+        let p = Project::load(d.path(), None).unwrap();
+        assert!(p.parse_errors.is_empty(), "{:?}", p.parse_errors);
+        assert_eq!(p.workflows.len(), 1);
     }
 
     #[test]
