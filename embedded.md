@@ -15,7 +15,7 @@ sensor and bus drivers stay portable across microcontrollers.
 | ESP32 (RISC-V and Xtensa) | [`esp-hal`](https://docs.rs/esp-hal) (`no_std`) | RISC-V uses standard `rustup` targets. Xtensa uses `espup`. | Bare-metal firmware, low power, and Embassy async workloads |
 | ESP32 (`std` on ESP-IDF) | [`esp-idf-svc`](https://docs.rs/esp-idf-svc) | Builds on Espressif ESP-IDF and FreeRTOS | Projects that need full ESP-IDF Wi-Fi, Bluetooth, or OTA stacks |
 | Arduino and 8-bit AVR | [`avr-hal`](https://github.com/Rahix/avr-hal) (`no_std`) | Tier 3 `avr-none` target: nightly toolchain with `rust-src` and `build-std`, plus `avr-gcc` and `avrdude`. See [AVR firmware needs a nightly toolchain](#avr-firmware-needs-a-nightly-toolchain). | Legacy 8-bit boards such as Arduino Uno and Mega with small RAM |
-| ARM Cortex-M (STM32, nRF, RP2040, RP2350) | `embassy-stm32`, `embassy-nrf`, `embassy-rp`, or vendor HALs | `thumbv6m-none-eabi` (RP2040), `thumbv7em-none-eabihf` (STM32 and nRF), `thumbv8m.main-none-eabihf` (RP2350) via `rustup` | Industrial controllers, wearables, and connected sensors |
+| ARM Cortex-M (STM32, nRF, RP2040, RP2350) | `embassy-stm32`, `embassy-nrf`, `embassy-rp`, or vendor HALs | `rustup` targets selected by core and FPU: `thumbv6m-none-eabi` (Cortex-M0/M0+), `thumbv7em-none-eabi` (Cortex-M4/M7 without an FPU), `thumbv7em-none-eabihf` (Cortex-M4F/M7F with an FPU), `thumbv8m.main-none-eabihf` (Cortex-M33 with an FPU). See [Cortex-M target triples](#cortex-m-target-triples). | Industrial controllers, wearables, and connected sensors |
 
 ### ESP32 target triples
 
@@ -32,6 +32,24 @@ The ESP32 family needs one target triple per chip, not one per family:
 ESP32-C6, ESP32-C61, and ESP32-H2 are RV32IMAC parts, and ESP32-H4 and
 ESP32-P4 are RV32IMAFC parts, so add the matching triple to the `targets` list
 in `rust-toolchain.toml` before you build for them.
+
+### Cortex-M target triples
+
+No single triple covers the Cortex-M parts, so pick it from the core and its
+FPU. The `eabihf` triples pass `f32` and `f64` in floating-point registers and
+therefore need a hardware FPU, while the `eabi` triples use the soft-float ABI.
+
+| Core | Target triple | Representative parts |
+|------|---------------|----------------------|
+| Cortex-M0, M0+, M1 | `thumbv6m-none-eabi` | RP2040, STM32F0 |
+| Cortex-M4 or M7 without an FPU | `thumbv7em-none-eabi` | nRF52810 |
+| Cortex-M4F or M7F with an FPU | `thumbv7em-none-eabihf` | STM32F4, nRF52840 |
+| Cortex-M33 with an FPU | `thumbv8m.main-none-eabihf` | RP2350, nRF9160 |
+
+A part number alone does not determine the triple: STM32F0 is Cortex-M0, and
+nRF52810 is a Cortex-M4 without an FPU even though other nRF52 parts have one.
+Check the datasheet core and FPU before you add a target to
+`rust-toolchain.toml`.
 
 The RP2350 has two Arm Cortex-M33 cores, so build for
 `thumbv8m.main-none-eabihf`. Each core can be swapped at run time for a RISC-V
@@ -67,7 +85,7 @@ Pin the compiler channel and cross-compilation targets in
 channel = "1.100.0"
 components = ["rustfmt", "clippy"]
 targets = [
-  "thumbv7em-none-eabihf",
+  "thumbv7em-none-eabihf",       # Cortex-M4F or M7F with an FPU only
   "riscv32imc-unknown-none-elf", # ESP32-C2 and ESP32-C3 only
 ]
 ```
@@ -136,6 +154,10 @@ build-std = ["core"]
 - Document pin assignments by module label, voltage levels (for example, 3.3 V
   or 5 V), pull resistors, I2C addresses, and minimum flash or PSRAM sizes in
   `WIRING.md` or `README.md`.
+
+Cargo recognizes `[profile.*]` sections only in the workspace root manifest and
+ignores them in member crates, so put this block in the root `Cargo.toml`, not
+in the firmware member's manifest.
 
 ```toml
 [profile.release]
@@ -268,6 +290,20 @@ before you flash hardware.
   RISC-V, and Xtensa targets, and `esp-hal` uses it for its own HIL suite. Set
   `harness = false` on the test target and add the `-Tembedded-test.x` link
   argument that the harness documentation gives.
+- Xtensa test builds also need the `xtensa-semihosting` feature of
+  `embedded-test`, which is not enabled by default. It turns on the
+  `openocd-semihosting` feature of the `semihosting` crate, the interface that
+  `probe-rs` speaks on Xtensa; without it the crate stops with a compile error
+  that asks you to select a semihosting interface. Enable the feature for
+  Xtensa targets only, because `semihosting` rejects `openocd-semihosting` on
+  other architectures with a compile error.
+
+  ```toml
+  # Cargo.toml of the Xtensa firmware crate only.
+  [dev-dependencies]
+  embedded-test = { version = "0.7", features = ["xtensa-semihosting"] }
+  ```
+
 - `defmt-test` is no longer the recommended harness. It moved into the
   [`defmt`](https://github.com/knurling-rs/defmt) repository, and the standalone
   [`knurling-rs/defmt-test`](https://github.com/knurling-rs/defmt-test)

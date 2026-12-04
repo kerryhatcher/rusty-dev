@@ -20,7 +20,9 @@ Target **`embedded-hal` >= 1.0** so drivers remain portable across microcontroll
 | **ESP32 (RISC-V / Xtensa)** | `esp-hal` (`no_std`) | Standard `rustup` for RISC-V; `espup` for Xtensa. | Bare-metal firmware, low power, Embassy async workloads. |
 | **ESP32 (`std` on ESP-IDF)** | `esp-idf-svc` | Builds on Espressif ESP-IDF & FreeRTOS. | Full ESP-IDF Wi-Fi, Bluetooth, or OTA stacks. |
 | **Arduino / 8-bit AVR** | `avr-hal` (`no_std`) | Tier 3 `avr-none` target: **nightly** with `rust-src` and `build-std`, plus `avr-gcc` and `avrdude`. | Legacy 8-bit boards (Uno, Mega) with tiny RAM. |
-| **ARM Cortex-M (STM32, nRF, RP2040/2350)** | `embassy-stm32`, `embassy-nrf`, `embassy-rp`, or vendor HALs | `thumbv6m-none-eabi` (RP2040), `thumbv7em-none-eabihf` (STM32/nRF), `thumbv8m.main-none-eabihf` (RP2350) via `rustup`. | Industrial controllers, wearables, connected sensors. |
+| **ARM Cortex-M (STM32, nRF, RP2040/2350)** | `embassy-stm32`, `embassy-nrf`, `embassy-rp`, or vendor HALs | Select the triple from the core and FPU, and add it with `rustup`: `thumbv6m-none-eabi` (Cortex-M0/M0+, such as RP2040 or STM32F0), `thumbv7em-none-eabi` (Cortex-M4/M7 without an FPU, such as nRF52810), `thumbv7em-none-eabihf` (Cortex-M4F/M7F with an FPU, such as STM32F4 or nRF52840), `thumbv8m.main-none-eabihf` (Cortex-M33 with an FPU, such as RP2350). | Industrial controllers, wearables, connected sensors. |
+
+No single triple covers the Cortex-M parts. The `eabihf` triples pass `f32`/`f64` in floating-point registers and need a hardware FPU; the `eabi` triples use the soft-float ABI. A part number does not decide it: STM32F0 is Cortex-M0, and nRF52810 is a Cortex-M4 without an FPU although other nRF52 parts have one. Check the datasheet core and FPU.
 
 ### ESP32 target triples
 
@@ -49,7 +51,7 @@ Pin the compiler channel and cross-compilation targets in `rust-toolchain.toml`:
 channel = "1.100.0"
 components = ["rustfmt", "clippy"]
 targets = [
-  "thumbv7em-none-eabihf",
+  "thumbv7em-none-eabihf",       # Cortex-M4F or M7F with an FPU only
   "riscv32imc-unknown-none-elf", # ESP32-C2 and ESP32-C3 only
 ]
 ```
@@ -88,7 +90,7 @@ Standard tools:
 ### Flash Layouts, Release Profiles, and Pin Docs
 
 - Commit custom partition tables (e.g., `partitions.csv` on ESP32, passed via `espflash --partition-table partitions.csv`) separating application data from hidden device settings.
-- Optimize release builds for size while keeping timing-critical crates fast. `esp-radio` states its radio blobs need `opt-level` 2 or 3 in **every** profile: below that, Wi-Fi can fail to connect and BLE can fail to advertise, so the release override alone leaves `cargo run` and on-target debug sessions with a dead radio:
+- Optimize release builds for size while keeping timing-critical crates fast. `esp-radio` states its radio blobs need `opt-level` 2 or 3 in **every** profile: below that, Wi-Fi can fail to connect and BLE can fail to advertise, so the release override alone leaves `cargo run` and on-target debug sessions with a dead radio. Cargo reads `[profile.*]` only from the workspace root manifest and ignores it in member crates, so place all three sections below in the root `Cargo.toml`, not in a firmware member's manifest:
 
 ```toml
 [profile.release]
@@ -132,7 +134,7 @@ Separate hardware-independent logic from board init so most tests run on standar
 2. **Mock peripherals**: Use `embedded-hal-mock` to test I2C, SPI, and GPIO transactions without hardware.
 3. **Wokwi CI simulation**: Commit `diagram.json` and `wokwi.toml`; run `wokwi-cli` with YAML scenarios (`wait-serial`, `set-control`) in CI. `wokwi-cli` reads its API token from the `WOKWI_CLI_TOKEN` environment variable, so store the token as a CI secret and map it into that variable. Gate unemulated peripherals behind a feature flag (`--no-default-features --features sim`).
 4. **Desktop simulator**: Compile the same `no_std` UI/app crates into a host window (e.g., Tauri or `eframe`) replacing only display, input, storage, and radio drivers.
-5. **Target CI & HIL**: Run `cargo build --release --locked` for every target in CI and track flash/RAM usage. For hardware-in-the-loop tests use [`embedded-test`](https://github.com/probe-rs/embedded-test) 0.7.x with `probe-rs run`: it reads the test list from the ELF, flashes once, and resets the device between cases on Arm, RISC-V, and Xtensa. Set `harness = false` and add the `-Tembedded-test.x` link argument. Avoid `defmt-test`: it moved into the `defmt` repository and the standalone repo is archived.
+5. **Target CI & HIL**: Run `cargo build --release --locked` for every target in CI and track flash/RAM usage. For hardware-in-the-loop tests use [`embedded-test`](https://github.com/probe-rs/embedded-test) 0.7.x with `probe-rs run`: it reads the test list from the ELF, flashes once, and resets the device between cases on Arm, RISC-V, and Xtensa. Set `harness = false` and add the `-Tembedded-test.x` link argument. Xtensa builds also need `embedded-test`'s `xtensa-semihosting` feature, which is off by default: it enables the `semihosting` crate's `openocd-semihosting` feature, the interface `probe-rs` speaks on Xtensa, and without it the crate fails to compile with "you have to select implementation". Enable it for Xtensa targets only, because `semihosting` rejects `openocd-semihosting` on other architectures with a compile error. Avoid `defmt-test`: it moved into the `defmt` repository and the standalone repo is archived.
 6. **Final hardware check**: Simulators miss real ADC noise, electrical bus timing, and brownouts—always validate init, timing, and thresholds on physical hardware before release.
 
 ## Release Artifacts and Compliance
