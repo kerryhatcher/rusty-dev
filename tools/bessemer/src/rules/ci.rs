@@ -231,6 +231,11 @@ pub(super) fn shell_commands(script: &str) -> Vec<Vec<String>> {
             }
             ';' | '|' | '&' | '\n' => {
                 end_word(&mut words, &mut word, &mut in_word);
+                if ch == '\n' {
+                    if let Some(delimiter) = heredoc_delimiter(&words) {
+                        skip_heredoc_body(&mut chars, &delimiter);
+                    }
+                }
                 if !words.is_empty() {
                     out.push(std::mem::take(&mut words));
                 }
@@ -249,6 +254,45 @@ pub(super) fn shell_commands(script: &str) -> Vec<Vec<String>> {
     out
 }
 
+/// The delimiter of a here-document that a command opens (`cat <<'EOF'`, `cat <<-EOF`).
+fn heredoc_delimiter(words: &[String]) -> Option<String> {
+    let mut iter = words.iter();
+    while let Some(w) = iter.next() {
+        let Some(rest) = w.strip_prefix("<<") else {
+            continue;
+        };
+        if rest.starts_with('<') {
+            continue;
+        }
+        let rest = rest.strip_prefix('-').unwrap_or(rest);
+        let delimiter = if rest.is_empty() {
+            iter.next()?.as_str()
+        } else {
+            rest
+        };
+        return Some(delimiter.to_string());
+    }
+    None
+}
+
+/// Discard here-document body lines up to and including the closing delimiter line.
+fn skip_heredoc_body(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, delimiter: &str) {
+    let mut line = String::new();
+    for c in chars.by_ref() {
+        if c == '\n' {
+            if line.trim() == delimiter {
+                return;
+            }
+            line.clear();
+        } else {
+            line.push(c);
+        }
+    }
+}
+
+/// Words that may start a command after a shell control construct.
+const CONTROL_WORDS: [&str; 8] = ["if", "then", "else", "elif", "do", "while", "until", "!"];
+
 /// The cargo subcommand that a simple command runs, such as `llvm-cov` for
 /// `RUSTFLAGS=x cargo +nightly llvm-cov nextest`. Leading `@` and `-` are just modifiers.
 pub(super) fn cargo_subcommand(words: &[String]) -> Option<&str> {
@@ -256,7 +300,7 @@ pub(super) fn cargo_subcommand(words: &[String]) -> Option<&str> {
     let first = tokens
         .by_ref()
         .map(|t| t.trim_start_matches(['@', '-']))
-        .find(|t| !t.is_empty() && !is_env_assignment(t))?;
+        .find(|t| !t.is_empty() && !is_env_assignment(t) && !CONTROL_WORDS.contains(t))?;
     if first != "cargo" {
         return None;
     }
@@ -781,6 +825,34 @@ mod tests {
             let (_d, p) = proj(&wf(ok));
             assert!(passes(&locked_flag(&p)), "{ok}");
         }
+    }
+
+    #[test]
+    fn heredoc_body_is_not_a_command() {
+        let script = "cat <<'HELP'\ncargo llvm-cov\ncargo mutants\nHELP\ncargo nextest run\n";
+        assert!(!runs_cargo(script, "llvm-cov"));
+        assert!(!runs_cargo(script, "mutants"));
+        assert!(runs_cargo(script, "nextest"));
+        let dash = "cat <<-EOF > f\n\tcargo mutants\n\tEOF\ncargo mutants\n";
+        assert!(runs_cargo(dash, "mutants"));
+        assert!(!runs_cargo("cat <<EOF\ncargo mutants\nEOF\n", "mutants"));
+    }
+
+    #[test]
+    fn commands_after_control_keywords_run() {
+        assert!(runs_cargo(
+            "if true; then cargo llvm-cov nextest; fi",
+            "llvm-cov"
+        ));
+        assert!(runs_cargo("for x in a; do cargo mutants; done", "mutants"));
+        assert!(runs_cargo(
+            "if cargo mutants --list; then echo ok; fi",
+            "mutants"
+        ));
+        assert!(!runs_cargo(
+            "if true; then echo cargo mutants; fi",
+            "mutants"
+        ));
     }
 
     #[test]

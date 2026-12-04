@@ -70,12 +70,25 @@ fn condition_excludes(cond: Option<&serde_yaml_ng::Value>, scheduled: bool) -> b
     if !scheduled {
         return false;
     }
-    let unquote = |v: &str| v.trim().trim_matches(['\'', '"']).to_string();
+    // Only a complete comparison with one quoted event name counts. A compound
+    // expression such as `a == 'x' || a == 'schedule'` might be true.
+    let literal = |v: &str| -> Option<String> {
+        let v = v.trim();
+        let inner = v
+            .strip_prefix('\'')
+            .and_then(|r| r.strip_suffix('\''))
+            .or_else(|| v.strip_prefix('"').and_then(|r| r.strip_suffix('"')))?;
+        inner
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            .then(|| inner.to_string())
+    };
     if let Some(event) = expr.strip_prefix("github.event_name == ") {
-        return unquote(event) != "schedule";
+        return literal(event).is_some_and(|e| e != "schedule");
     }
     expr.strip_prefix("github.event_name != ")
-        .is_some_and(|event| unquote(event) == "schedule")
+        .and_then(literal)
+        .is_some_and(|e| e == "schedule")
 }
 
 /// True when a step that runs `cargo <subcommand>` is not disabled. Jobs and steps with a
@@ -506,6 +519,11 @@ mod tests {
         let (_d, p) = project(&[(".github/workflows/a.yml", on_schedule.as_str())]);
         assert!(passes(&mutation(&p)));
         assert!(passes(&coverage(&p)));
+        let compound = workflow(
+            "      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'\n        run: cargo mutants\n",
+        );
+        let (_d, p) = project(&[(".github/workflows/a.yml", compound.as_str())]);
+        assert!(passes(&mutation(&p)));
     }
 
     #[test]
