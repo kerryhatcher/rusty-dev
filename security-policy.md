@@ -143,7 +143,9 @@ for public advisories. If the dependency has a new fix, open a public issue or p
    forms. If GitHub cannot parse or validate the file, reporters see the
    default form and no error appears. To set a default form for all of an
    organization's repositories, put the file in the organization's `.github`
-   repository. A form in an individual repository takes precedence.
+   repository. That repository must be public, or internal for an organization
+   with managed users. A private `.github` repository is not used as the
+   default. A form in an individual repository takes precedence.
 
 Organization owners can use Organization Security Configurations to enable
 private vulnerability reporting for all current and future public repositories.

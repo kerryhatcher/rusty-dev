@@ -183,7 +183,8 @@ Declare the dependencies in `Cargo.toml`.
 serde = { version = "1", features = ["derive"] }
 
 # Disable default features if only some of the features are necessary.
-# toml 1.x needs "std" and "serde" with "parse" for toml::from_str.
+# toml 1.x needs "serde" and "parse" for toml::from_str. "std" is optional;
+# drop it for a no_std project.
 toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
 
 # The default backend is the pure-Rust rust_backend (miniz_oxide). It needs no
