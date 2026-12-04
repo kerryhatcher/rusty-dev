@@ -23,7 +23,7 @@ Standardize on `tokio` and pure-Rust TLS (`rustls`):
 | Database access | `sqlx` | Async SQL with compile-time query verification and embedded migrations. |
 | Telemetry | `tracing`, `tracing-subscriber` | Structured JSON logs and span-aware async diagnostics. |
 | OpenAPI | `utoipa` | Derive OpenAPI specs directly from Rust request/response types. |
-| Outbound HTTP | `reqwest` | Use `default-features = false, features = ["rustls", "json"]` (on `reqwest` 0.13+, plus `ClientBuilder::tls_backend_rustls()` if another dep can enable `native-tls`; on 0.12 use `rustls-tls` + `use_rustls_tls()`); share one `Client` in state. |
+| Outbound HTTP | `reqwest` | Reqwest 0.13 defaults to rustls; share one `Client` in state. If disabling default features, enable `rustls` explicitly; use `ClientBuilder::tls_backend_rustls()` if another dependency can enable `native-tls`. |
 
 ## Layered Architecture and Shared State
 
@@ -38,6 +38,12 @@ Bundle shared resources (DB pool, `reqwest::Client`, config) in an `AppState` st
 ## Middleware Limits, Health Checks, and Graceful Shutdown
 
 Limit response creation time after headers are read, limit body size, and drain in-flight requests during deploys. `TimeoutLayer` bounds only the service response future after Hyper parses request headers—it does not protect against incomplete request headers (slowloris) or bound a streaming response body after headers are returned. Enforce header read timeouts at a reverse proxy.
+
+Enable the example’s middleware features in `Cargo.toml`:
+
+```toml
+tower-http = { version = "0.7", features = ["trace", "compression-gzip", "timeout", "limit"] }
+```
 
 ```rust
 use axum::{routing::get, Router};
@@ -81,8 +87,11 @@ pub async fn serve(addr: SocketAddr) -> std::io::Result<()> {
     let middleware = ServiceBuilder::new()
         .layer(TraceLayer::new_for_http())
         .layer(CompressionLayer::new())
-        .layer(TimeoutLayer::new(Duration::from_secs(30)))
-        .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024));
+        .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024))
+        .layer(TimeoutLayer::with_status_code(
+            axum::http::StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(30),
+        ));
 
     let app = Router::new()
         .route("/healthz", get(health))
@@ -95,12 +104,21 @@ pub async fn serve(addr: SocketAddr) -> std::io::Result<()> {
 }
 ```
 
+`ServiceBuilder` processes requests in the order shown: the body limit wraps the
+timeout, and tracing observes responses from both. The timeout returns HTTP 408.
+For total body transfer deadlines, consider tower-http’s `RequestBodyDeadlineLayer`
+and `ResponseBodyDeadlineLayer`; they apply while bodies are polled, not while
+reading headers. Set header read timeouts at the reverse proxy. Bound concurrent
+requests at the proxy or with a shared `tower::limit::ConcurrencyLimitLayer` at
+the service boundary; configure backpressure and overload handling for the chosen
+placement.
+
 - Expose separate liveness (`/healthz`) and readiness (`/readyz`) endpoints; `/readyz` should probe database connectivity with a short timeout.
 
 ## Structured Errors (RFC 9457)
 
 - **Never call `unwrap` or `expect` in request handlers.**
-- Return a centralized error enum implementing `IntoResponse` that serializes **RFC 9457 Problem Details** (`Content-Type: application/problem+json`) with `type`, `title`, `status`, and `detail`.
+- Return a centralized error enum implementing `IntoResponse` that serializes **RFC 9457 Problem Details** (`Content-Type: application/problem+json`) with `type`, `title`, `status`, and `detail`. An omitted `type` defaults to `about:blank`; optional `instance` identifies an occurrence, and extension members carry additional details.
 - Log internal stack traces, SQL errors, and upstream failures with `tracing` only—never leak internal error messages to clients.
 
 ## Database Queries and Offline CI Builds (`sqlx`)
@@ -116,12 +134,19 @@ Use `sqlx::query!` and `sqlx::query_as!` for compile-time SQL and type checking:
 3. Set `SQLX_OFFLINE=true` in CI and container builds so compilation succeeds without a live DB.
 4. Keep migrations in `migrations/` and run them in a controlled deployment step or startup hook.
 
+SQLx 0.9 supports per-crate `sqlx.toml` configuration with the `sqlx-toml`
+feature. For cached query metadata, `SQLX_OFFLINE_DIR` is searched before the
+crate and workspace `.sqlx` directories. The `query*()` functions now accept
+`impl SqlSafeStr`: literals work, while dynamic SQL requires an explicit
+`AssertSqlSafe` wrapper. Review dynamic SQL carefully and bind untrusted values.
+
 ## Observability and Security Controls
 
 - Emit structured JSON logs with `tracing-subscriber` in production, controlled by `RUST_LOG`.
-- Propagate W3C Trace Context (`traceparent`) across inbound and outbound `reqwest` requests via `tracing-opentelemetry`.
+- Propagate W3C Trace Context explicitly: register `opentelemetry_sdk`’s `TraceContextPropagator` globally, extract inbound headers using `opentelemetry-http`’s `HeaderExtractor`, and set that context as the request span’s parent using `tracing-opentelemetry`. For outbound requests, use `reqwest-middleware` with `reqwest-tracing` and its matching OpenTelemetry feature to inject context, or inject it yourself. Align OpenTelemetry crate versions; the tracing bridge alone does not propagate headers.
 - Validate auth tokens, authorization scopes, and request schemas on every protected route.
 - Configure strict CORS origins in `tower_http::cors::CorsLayer`—never combine wildcard origins with credentials.
+- Protect cookie-authenticated state-changing routes from CSRF. Consider `tower_http::csrf::CsrfLayer` (feature `csrf`), which checks `Sec-Fetch-Site` and `Origin`; configure trusted origins narrowly and validate proxy host handling. It permits requests with neither header, so assess clients and add token-based protection if that fallback is unsuitable.
 - Rate-limit auth and write endpoints at the reverse proxy or middleware layer.
 - Redact secrets, `Authorization` headers, and PII from logs and traces.
 
