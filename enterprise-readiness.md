@@ -175,9 +175,18 @@ Keep records that link the repository controls to the applicable frameworks.
   requirements for the secure product development lifecycle of industrial
   automation and control systems. NIST SP 800-193, "Platform Firmware
   Resiliency Guidelines" (May 2018), covers protection, detection, and
-  recovery for platform firmware. For other sector security frameworks, such as
-  Common Criteria schemes and automotive or avionics security standards, get
-  the current text from the publisher. This guide does not summarize them.
+  recovery for platform firmware.
+- **Common Criteria schemes.** In the EU, Commission Implementing Regulation
+  (EU) 2024/482 (31 January 2024) adopts the European Common Criteria-based
+  cybersecurity certification scheme (EUCC) under Regulation (EU) 2019/881.
+  It builds on the SOG-IS mutual recognition arrangement and on ISO/IEC 15408
+  and ISO/IEC 18045, and it does not allow self-assessment. Amending acts
+  exist, so read the consolidated text. In the United States, NIAP publishes
+  the "Protection Profile for General Purpose Operating Systems", version 4.3
+  (2022-09-27), which describes the security functions of operating systems in
+  Common Criteria terms.
+- **Other sector standards.** For automotive or avionics security standards,
+  get the current text from the publisher. This guide does not summarize them.
 - **Public project records.** The [OpenSSF Best Practices Badge](https://www.bestpractices.dev/),
   [OpenSSF Scorecard](https://scorecard.dev/), and
   [OpenSSF OSPS Baseline](https://baseline.openssf.org/) give adopters
@@ -189,6 +198,7 @@ Keep records that link the repository controls to the applicable frameworks.
 - [CISA 2026 Minimum Elements for a Software Bill of Materials (SBOM)](https://www.cisa.gov/sbom)
 - [CISA Software Acquisition Guide for Government Enterprise Consumers](https://www.cisa.gov/resources-tools/resources/software-acquisition-guide-government-enterprise-consumers)
 - [EU Cyber Resilience Act (Regulation (EU) 2024/2847)](https://eur-lex.europa.eu/eli/reg/2024/2847/oj)
+- [Implementing Regulation (EU) 2024/482 (EUCC)](https://eur-lex.europa.eu/eli/reg_impl/2024/482/oj/eng) & [NIAP Protection Profile for General Purpose Operating Systems v4.3](https://www.commoncriteriaportal.org/files/ppfiles/PP_OS_4.3.pdf)
 - [SLSA v1.2 specification](https://slsa.dev/spec/v1.2/)
 - [NIST FIPS 140-3](https://csrc.nist.gov/pubs/fips/140-3/final), [CMVP](https://csrc.nist.gov/projects/cryptographic-module-validation-program), & [AWS-LC FIPS module](https://github.com/aws/aws-lc/blob/main/crypto/fipsmodule/FIPS.md)
 - [NIST SP 800-193: Platform Firmware Resiliency Guidelines](https://csrc.nist.gov/pubs/sp/800/193/final) & [IEC 62443-4-1:2018](https://webstore.iec.ch/en/publication/33615)
