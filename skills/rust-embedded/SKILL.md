@@ -141,4 +141,4 @@ Separate hardware-independent logic from board init so most tests run on standar
 
 - Build with `--locked` and record the exact compiler version, target triple, and linker script.
 - Publish `.elf` symbols (for internal crash analysis), flashable `.bin`/`.hex` images, SHA-256 checksums, and an SBOM.
-- For safety-critical IEC 61508 / ISO 26262 products, evaluate a qualified toolchain such as **Ferrocene**. See `safety-critical.md` in the guides for coding guidelines (MISRA C:2025 Addendum 6, MISRust), vendor qualification claims to check, and verification tools.
+- For safety-critical IEC 61508 / ISO 26262 products, evaluate a qualified toolchain such as **Ferrocene**. See [safety-critical.md](https://github.com/kerryhatcher/rusty-dev/blob/main/safety-critical.md) for coding guidelines (MISRA C:2025 Addendum 6, MISRust), vendor qualification claims to check, and verification tools.
