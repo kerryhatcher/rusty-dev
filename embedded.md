@@ -290,6 +290,18 @@ before you flash hardware.
   RISC-V, and Xtensa targets, and `esp-hal` uses it for its own HIL suite. Set
   `harness = false` on the test target and add the `-Tembedded-test.x` link
   argument that the harness documentation gives.
+
+  The harness README puts that argument in `build.rs` as
+  `println!("cargo::rustc-link-arg=-Tembedded-test.x")`, and Cargo applies such
+  an argument to every build of the crate, test builds and firmware builds
+  alike. The script file and its link search path come from
+  [`embedded-test-linker-script`](https://crates.io/crates/embedded-test-linker-script),
+  a regular dependency of `embedded-test`. If `embedded-test` itself sits in
+  `[dev-dependencies]`, Cargo does not build it for a normal build, so add
+  `embedded-test-linker-script = "0.1"` to `[dependencies]` as well; otherwise
+  `cargo build --release` stops at the linker with
+  `cannot find linker script embedded-test.x`. Keeping `embedded-test` in
+  `[dependencies]` instead needs no extra crate.
 - Xtensa test builds also need the `xtensa-semihosting` feature of
   `embedded-test`, which is not enabled by default. It turns on the
   `openocd-semihosting` feature of the `semihosting` crate, the interface that
@@ -300,6 +312,10 @@ before you flash hardware.
 
   ```toml
   # Cargo.toml of the Xtensa firmware crate only.
+  [dependencies]
+  # Keeps the linker script reachable from every build; see the bullet above.
+  embedded-test-linker-script = "0.1"
+
   [dev-dependencies]
   embedded-test = { version = "0.7", features = ["xtensa-semihosting"] }
   ```
