@@ -156,6 +156,28 @@ Keep records that link the repository controls to the applicable frameworks.
 
   Use SBOMs, `cargo-auditable`, and coordinated disclosure to help examine
   the effects in 24 hours or less.
+- **Cryptographic modules (FIPS 140-3).** NIST published FIPS 140-3,
+  "Security Requirements for Cryptographic Modules", in 2019. It is based on
+  ISO/IEC 19790:2012. NIST and the Canadian Centre for Cyber Security validate
+  modules through the Cryptographic Module Validation Program (CMVP), which
+  began validating to FIPS 140-3 on September 22, 2020. A validation applies to
+  a named module, not to a crate. For Rust, `rustls` uses `aws-lc-rs` by
+  default. Its `fips` feature enables support for approved cryptography through
+  `aws-lc-rs`, but it does not force a configuration to use that provider. An
+  application can enable `fips` and still select the `ring` provider. Select
+  the AWS-LC FIPS provider explicitly and check `ClientConfig::fips()` or
+  `ServerConfig::fips()` at run time. The AWS-LC FIPS module has FIPS 140-3 level 1
+  certificates, for example #4631, which NIST lists as active and valid when
+  the module runs in approved mode. Before you name a module in a contract,
+  check the certificate for the module name, version, operating environment,
+  and status.
+- **Industrial and platform security standards.** IEC 62443-4-1:2018 sets
+  requirements for the secure product development lifecycle of industrial
+  automation and control systems. NIST SP 800-193, "Platform Firmware
+  Resiliency Guidelines" (May 2018), covers protection, detection, and
+  recovery for platform firmware. For other sector security frameworks, such as
+  Common Criteria schemes and automotive or avionics security standards, get
+  the current text from the publisher. This guide does not summarize them.
 - **Public project records.** The [OpenSSF Best Practices Badge](https://www.bestpractices.dev/),
   [OpenSSF Scorecard](https://scorecard.dev/), and
   [OpenSSF OSPS Baseline](https://baseline.openssf.org/) give adopters
@@ -168,5 +190,7 @@ Keep records that link the repository controls to the applicable frameworks.
 - [CISA Software Acquisition Guide for Government Enterprise Consumers](https://www.cisa.gov/resources-tools/resources/software-acquisition-guide-government-enterprise-consumers)
 - [EU Cyber Resilience Act (Regulation (EU) 2024/2847)](https://eur-lex.europa.eu/eli/reg/2024/2847/oj)
 - [SLSA v1.2 specification](https://slsa.dev/spec/v1.2/)
+- [NIST FIPS 140-3](https://csrc.nist.gov/pubs/fips/140-3/final), [CMVP](https://csrc.nist.gov/projects/cryptographic-module-validation-program), & [AWS-LC FIPS module](https://github.com/aws/aws-lc/blob/main/crypto/fipsmodule/FIPS.md)
+- [NIST SP 800-193: Platform Firmware Resiliency Guidelines](https://csrc.nist.gov/pubs/sp/800/193/final) & [IEC 62443-4-1:2018](https://webstore.iec.ch/en/publication/33615)
 - [OpenSSF Best Practices Badge](https://www.bestpractices.dev/), [OpenSSF Scorecard](https://scorecard.dev/), & [OpenSSF OSPS Baseline](https://baseline.openssf.org/)
 - [GitHub Rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
