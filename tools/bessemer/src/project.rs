@@ -696,25 +696,27 @@ fn add_implicit_members(
 // apply to the document after aliases are resolved.
 const MAX_WORKFLOW_YAML_DEPTH: usize = 100;
 const MAX_WORKFLOW_YAML_NODES: u64 = 100_000;
+/// Total scalar bytes after aliases. One long anchored scalar can repeat cheaply by node count.
+const MAX_WORKFLOW_YAML_BYTES: u64 = 16 * 1024 * 1024;
 
 /// A collection that the parser has opened and not yet closed.
 struct OpenCollection {
     anchor: usize,
     size: u64,
     height: usize,
+    bytes: u64,
 }
 
 /// Adds a finished node to its parent, records it under its anchor, and applies both limits.
 fn finish_yaml_node(
     open: &mut [OpenCollection],
-    anchors: &mut std::collections::HashMap<usize, (u64, usize)>,
+    anchors: &mut std::collections::HashMap<usize, (u64, usize, u64)>,
     anchor: usize,
-    size: u64,
-    height: usize,
+    (size, height, bytes): (u64, usize, u64),
 ) -> Result<(), String> {
     // Anchor 0 means that the node has no anchor.
     if anchor != 0 {
-        anchors.insert(anchor, (size, height));
+        anchors.insert(anchor, (size, height, bytes));
     }
     if open.len() + height > MAX_WORKFLOW_YAML_DEPTH {
         return Err(format!(
@@ -726,8 +728,14 @@ fn finish_yaml_node(
             "YAML expands to more than {MAX_WORKFLOW_YAML_NODES} nodes after aliases"
         ));
     }
+    if bytes > MAX_WORKFLOW_YAML_BYTES {
+        return Err(format!(
+            "YAML expands to more than {MAX_WORKFLOW_YAML_BYTES} bytes of text after aliases"
+        ));
+    }
     if let Some(parent) = open.last_mut() {
         parent.size = parent.size.saturating_add(size);
+        parent.bytes = parent.bytes.saturating_add(bytes);
         parent.height = parent.height.max(height + 1);
     }
     Ok(())
@@ -740,7 +748,7 @@ fn check_workflow_yaml_depth(text: &str) -> Result<(), String> {
     let mut parser = Parser::new_from_str(text);
     let mut open: Vec<OpenCollection> = Vec::new();
     // The expanded size and height of each anchored node that has ended.
-    let mut anchors: HashMap<usize, (u64, usize)> = HashMap::new();
+    let mut anchors: HashMap<usize, (u64, usize, u64)> = HashMap::new();
     while let Some(event) = parser.next_event() {
         match event.map_err(|e| e.to_string())?.0 {
             Event::DocumentStart(_) => anchors.clear(),
@@ -754,24 +762,45 @@ fn check_workflow_yaml_depth(text: &str) -> Result<(), String> {
                     anchor,
                     size: 1,
                     height: 1,
+                    bytes: 0,
                 });
             }
             Event::SequenceEnd | Event::MappingEnd => {
                 if let Some(done) = open.pop() {
-                    finish_yaml_node(&mut open, &mut anchors, done.anchor, done.size, done.height)?;
+                    finish_yaml_node(
+                        &mut open,
+                        &mut anchors,
+                        done.anchor,
+                        (done.size, done.height, done.bytes),
+                    )?;
                 }
             }
-            Event::Scalar(_, _, anchor, _) => {
-                finish_yaml_node(&mut open, &mut anchors, anchor, 1, 0)?;
+            Event::Scalar(value, _, anchor, _) => {
+                let node = (1, 0, value.len() as u64);
+                finish_yaml_node(&mut open, &mut anchors, anchor, node)?;
             }
             Event::Alias(id) => {
-                let (size, height) = anchors.get(&id).copied().unwrap_or((1, 0));
-                finish_yaml_node(&mut open, &mut anchors, 0, size, height)?;
+                let node = anchors.get(&id).copied().unwrap_or((1, 0, 0));
+                finish_yaml_node(&mut open, &mut anchors, 0, node)?;
             }
             _ => {}
         }
     }
     Ok(())
+}
+
+/// The first scalar that Saphyr could not resolve, such as `!!bool invalid`.
+fn has_bad_value(node: &saphyr::YamlOwned) -> bool {
+    use saphyr::YamlOwned;
+    match node {
+        YamlOwned::BadValue => true,
+        YamlOwned::Sequence(items) => items.iter().any(has_bad_value),
+        YamlOwned::Mapping(map) => map
+            .iter()
+            .any(|(k, v)| has_bad_value(k) || has_bad_value(v)),
+        YamlOwned::Tagged(_, inner) => has_bad_value(inner),
+        _ => false,
+    }
 }
 
 fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workflow> {
@@ -793,6 +822,10 @@ fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workf
             Ok(text) => match check_workflow_yaml_depth(&text)
                 .and_then(|()| saphyr::YamlOwned::load_from_str(&text).map_err(|e| e.to_string()))
             {
+                Ok(docs) if docs.iter().any(has_bad_value) => errors.push((
+                    rel,
+                    "YAML has a value that does not match its tag".to_string(),
+                )),
                 Ok(mut docs) if docs.len() == 1 => out.push(Workflow {
                     path: rel,
                     doc: docs.remove(0),
@@ -1149,6 +1182,50 @@ mod tests {
             "]".repeat(MAX_WORKFLOW_YAML_DEPTH)
         );
         assert!(check_workflow_yaml_depth(&allowed).is_ok());
+    }
+
+    #[test]
+    fn repeated_long_scalars_and_bad_values_are_recorded() {
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        // Few nodes, but about 18 MB of text after the aliases resolve.
+        let big = format!(
+            "a: &s {}\nb: [{}]\n",
+            "x".repeat(900_000),
+            vec!["*s"; 20].join(", ")
+        );
+        write(&d, ".github/workflows/big.yml", &big);
+        write(
+            &d,
+            ".github/workflows/bad.yml",
+            "permissions: !!bool invalid\n",
+        );
+        write(
+            &d,
+            ".github/workflows/ok.yml",
+            "permissions:\n  contents: read\n",
+        );
+
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.workflows.len(), 1);
+        assert!(p.workflows[0].path.ends_with("ok.yml"));
+        assert_eq!(p.parse_errors.len(), 2);
+        let big_err = p
+            .parse_errors
+            .iter()
+            .find(|(f, _)| f.ends_with("big.yml"))
+            .unwrap();
+        assert!(big_err.1.contains("bytes of text"), "{}", big_err.1);
+        let bad_err = p
+            .parse_errors
+            .iter()
+            .find(|(f, _)| f.ends_with("bad.yml"))
+            .unwrap();
+        assert!(
+            bad_err.1.contains("does not match its tag"),
+            "{}",
+            bad_err.1
+        );
     }
 
     #[test]
