@@ -132,7 +132,8 @@ mod tests {
 
 ## Packaging and Distribution
 
-- Build precompiled archives for `x86_64` and `aarch64` on Linux, macOS, and Windows (e.g., via `cargo-dist` for GitHub Actions workflows, shell/PowerShell installers, and Homebrew formulas).
+- Build precompiled archives for `x86_64` and `aarch64` on Linux, macOS, and Windows (e.g., via `dist` for GitHub Actions workflows, shell/PowerShell installers, and Homebrew formulas). Name them `{bin}-{target}.tar.gz` / `.zip` with full target triples so `cargo-binstall` finds them. Use musl for portable Linux binaries and `+crt-static` MSVC builds for Windows, including `aarch64-pc-windows-msvc`.
 - Bundle generated shell completions (`clap_complete`) and `man` pages (`clap_mangen`) inside release archives.
 - Configure `[package.metadata.binstall]` in `Cargo.toml` for `cargo-binstall` users.
 - Publish SHA-256 checksums, SLSA build provenance attestations, and an SBOM with every release.
+- Reach users through package managers that consume those archives: homebrew-core (build from source, autobump), winget (portable zip manifests), Scoop, and `.deb`/`.rpm` from `cargo-deb`/`cargo-generate-rpm`. Flatpak, Snap, and AppImage do not suit plain CLIs.

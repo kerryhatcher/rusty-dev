@@ -135,7 +135,9 @@ Use `sqlx::query!` and `sqlx::query_as!` for compile-time SQL and type checking:
 ## Container Packaging
 
 - Use multi-stage builds with **`cargo-chef`** to cache dependency builds separately from source changes.
-- Copy only the compiled binary into a minimal runtime image (Distroless or `debian:bookworm-slim` + `ca-certificates`).
+- Copy only the compiled binary into a minimal runtime image (`gcr.io/distroless/cc-debian13:nonroot` for glibc builds, `gcr.io/distroless/static-debian13:nonroot` for static musl builds; it includes CA certificates). A bare `scratch` image has no CA store, so outbound HTTPS with rustls platform verification fails unless you copy a CA bundle into the image. A `-slim` Debian image has the same packages and vulnerabilities as the full image.
 - Pin base images by **SHA-256 digest** in the `Dockerfile`.
 - Run as a **non-root user** with a **read-only root filesystem**.
-- Scan images with Trivy and publish a container SBOM and SLSA provenance attestation.
+- Scan images with Trivy and publish a container SBOM and SLSA provenance attestation. Build with `cargo auditable` so the SBOM lists the Rust crates.
+- Keep the runtime's default seccomp profile; never use `--privileged`. For multi-arch images, cross-compile on `$BUILDPLATFORM` (cargo-zigbuild or `tonistiigi/xx`) or use native arm64 runners; do not compile under QEMU.
+- For systemd deployments, ship a hardened unit (`NoNewPrivileges=`, `ProtectSystem=strict`, `PrivateTmp=`, `CapabilityBoundingSet=`, `SystemCallFilter=@system-service`) and check it in CI with `systemd-analyze security --offline=yes --threshold=30 path/to/my-service.service`. Include an `[Install]` section (`WantedBy=multi-user.target`).
