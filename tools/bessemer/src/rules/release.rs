@@ -26,8 +26,8 @@ fn lower(p: &Project) -> String {
 
 fn release_plz(p: &Project) -> Outcome {
     check(
-        p.exists("release-plz.toml")
-            || p.exists(".release-plz.toml")
+        p.repo_exists("release-plz.toml")
+            || p.repo_exists(".release-plz.toml")
             || lower(p).contains("release-plz"),
         "release-plz is not set up",
         "Add release-plz.toml and a release-plz workflow.",

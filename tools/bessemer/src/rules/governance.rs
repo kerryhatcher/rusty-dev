@@ -1,5 +1,6 @@
 //! Rules for governance files.
 
+use super::repo_any_file;
 use crate::project::Project;
 use crate::rule::{FnRule, Outcome, Tier};
 
@@ -35,7 +36,7 @@ pub fn rules() -> Vec<FnRule> {
 }
 
 fn security_policy(p: &Project) -> Outcome {
-    repo_file(
+    repo_any_file(
         p,
         &["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md"],
         "SECURITY.md is missing",
@@ -80,20 +81,12 @@ fn license_files(p: &Project) -> Outcome {
 }
 
 fn codeowners(p: &Project) -> Outcome {
-    repo_file(
+    repo_any_file(
         p,
         &["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"],
         "CODEOWNERS is missing",
         "Add .github/CODEOWNERS for workflows, deny.toml, supply-chain, and SECURITY.md.",
     )
-}
-
-fn repo_file(p: &Project, files: &[&str], message: &str, fix: &str) -> Outcome {
-    if files.iter().any(|f| p.repo_exists(f)) {
-        Outcome::Pass
-    } else {
-        Outcome::fail_at(message, fix, files[0], None)
-    }
 }
 
 #[cfg(test)]

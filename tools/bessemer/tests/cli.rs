@@ -521,6 +521,58 @@ fn nested_dependabot_prefers_local_extensions_and_reports_selected_path() {
 }
 
 #[test]
+fn nested_crate_discovers_repository_tool_configs() {
+    let d = project_dir();
+    let root = d.path();
+    let project = root.join("crates/demo");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(root.join("supply-chain")).unwrap();
+    fs::write(
+        project.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let ids = [
+        "local-dev/gitignore-target",
+        "supply-chain/deny-toml",
+        "supply-chain/vet",
+        "release/release-plz",
+    ];
+    let findings = || {
+        let a = cmd()
+            .arg(&project)
+            .args(["--format", "json", "--fail-on", "never"])
+            .assert()
+            .success();
+        let v: serde_json::Value = serde_json::from_str(&stdout(&a)).unwrap();
+        let all = v["findings"].as_array().unwrap().clone();
+        ids.map(|id| all.iter().find(|f| f["id"] == id).unwrap().clone())
+    };
+    assert!(findings().iter().all(|f| f["status"] == "fail"));
+    fs::write(root.join(".gitignore"), "/target\n").unwrap();
+    fs::write(
+        root.join("deny.toml"),
+        "[advisories]\n[licenses]\n[bans]\n[sources]\n",
+    )
+    .unwrap();
+    fs::write(root.join("supply-chain/config.toml"), "").unwrap();
+    fs::write(root.join("release-plz.toml"), "").unwrap();
+    for f in findings() {
+        assert_eq!(f["status"], "pass", "{f}");
+    }
+    // A project-local copy wins over the repository copy.
+    fs::write(project.join("deny.toml"), "[advisories]\n").unwrap();
+    let [_, deny, ..] = findings();
+    assert_eq!(deny["status"], "fail");
+    assert_eq!(deny["path"], "deny.toml");
+    fs::remove_file(project.join("deny.toml")).unwrap();
+    fs::write(root.join("deny.toml"), "[advisories]\n").unwrap();
+    let [_, deny, ..] = findings();
+    assert_eq!(deny["status"], "fail");
+    assert_eq!(deny["path"], "../../deny.toml");
+}
+
+#[test]
 fn nested_workflow_errors_do_not_rewrite_member_manifest_errors() {
     let d = project_dir();
     let root = d.path();

@@ -1,6 +1,6 @@
 //! Rules for dependency and supply-chain controls.
 
-use super::{any_file, check, get};
+use super::{check, get, repo_any_file};
 use crate::project::Project;
 use crate::rule::{FnRule, Outcome, Tier};
 
@@ -38,11 +38,11 @@ pub fn rules() -> Vec<FnRule> {
 
 fn deny_toml(p: &Project) -> Outcome {
     let fix = "Create deny.toml with [advisories], [licenses], [bans], and [sources].";
-    let Some(text) = p.read("deny.toml") else {
+    let Some((path, text)) = p.repo_read_first(&["deny.toml"]) else {
         return Outcome::fail_at("deny.toml is missing", fix, "deny.toml", None);
     };
     let Ok(t) = text.parse::<toml::Table>() else {
-        return Outcome::fail_at("deny.toml is not valid TOML", fix, "deny.toml", None);
+        return Outcome::fail_at("deny.toml is not valid TOML", fix, path, None);
     };
     let missing: Vec<&str> = ["advisories", "licenses", "bans", "sources"]
         .into_iter()
@@ -54,7 +54,7 @@ fn deny_toml(p: &Project) -> Outcome {
         Outcome::fail_at(
             format!("deny.toml is missing sections: {}", missing.join(", ")),
             fix,
-            "deny.toml",
+            path,
             None,
         )
     }
@@ -120,7 +120,7 @@ fn audit_in_ci(p: &Project) -> Outcome {
 }
 
 fn vet(p: &Project) -> Outcome {
-    any_file(
+    repo_any_file(
         p,
         &["supply-chain/config.toml"],
         "cargo-vet is not set up (supply-chain/config.toml is missing)",

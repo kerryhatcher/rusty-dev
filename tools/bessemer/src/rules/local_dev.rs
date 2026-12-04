@@ -46,7 +46,10 @@ fn justfile(p: &Project) -> Outcome {
 }
 
 fn gitignore_target(p: &Project) -> Outcome {
-    let text = p.read(".gitignore").unwrap_or_default();
+    let text = p
+        .repo_read_first(&[".gitignore"])
+        .map(|(_, text)| text)
+        .unwrap_or_default();
     check(
         text.lines()
             .any(|l| matches!(l.trim(), "target" | "/target" | "target/" | "/target/")),
