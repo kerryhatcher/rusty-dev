@@ -690,6 +690,31 @@ fn add_implicit_members(
     }
 }
 
+// Bound the recursion used by Saphyr's document loader on untrusted workflows.
+const MAX_WORKFLOW_YAML_DEPTH: usize = 100;
+
+fn check_workflow_yaml_depth(text: &str) -> Result<(), String> {
+    use saphyr_parser::{Event, Parser};
+
+    let mut parser = Parser::new_from_str(text);
+    let mut depth = 0;
+    while let Some(event) = parser.next_event() {
+        match event.map_err(|e| e.to_string())?.0 {
+            Event::SequenceStart(..) | Event::MappingStart(..) => {
+                depth += 1;
+                if depth > MAX_WORKFLOW_YAML_DEPTH {
+                    return Err(format!(
+                        "YAML nesting exceeds {MAX_WORKFLOW_YAML_DEPTH} collections"
+                    ));
+                }
+            }
+            Event::SequenceEnd | Event::MappingEnd => depth -= 1,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workflow> {
     let dir = root.join(".github/workflows");
     let Ok(rd) = fs::read_dir(&dir) else {
@@ -706,14 +731,16 @@ fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workf
     for path in paths {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
         match read_bounded(&path) {
-            Ok(text) => match saphyr::YamlOwned::load_from_str(&text) {
+            Ok(text) => match check_workflow_yaml_depth(&text)
+                .and_then(|()| saphyr::YamlOwned::load_from_str(&text).map_err(|e| e.to_string()))
+            {
                 Ok(mut docs) if docs.len() == 1 => out.push(Workflow {
                     path: rel,
                     doc: docs.remove(0),
                     text,
                 }),
                 Ok(_) => errors.push((rel, "expected a single YAML document".to_string())),
-                Err(e) => errors.push((rel, e.to_string())),
+                Err(e) => errors.push((rel, e)),
             },
             Err(e) => errors.push((rel, e)),
         }
@@ -1029,6 +1056,40 @@ mod tests {
         let p = Project::load(d.path(), None).unwrap();
         assert_eq!(p.workflows.len(), 1);
         assert_eq!(p.parse_errors.len(), 1);
+    }
+
+    #[test]
+    fn deeply_nested_workflows_are_recorded_and_other_workflows_load() {
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        let mut block = String::new();
+        for i in 0..=MAX_WORKFLOW_YAML_DEPTH {
+            block.push_str(&"  ".repeat(i));
+            block.push_str("key:\n");
+        }
+        let flow = format!(
+            "{}value{}\n",
+            "[".repeat(MAX_WORKFLOW_YAML_DEPTH + 1),
+            "]".repeat(MAX_WORKFLOW_YAML_DEPTH + 1)
+        );
+        write(&d, ".github/workflows/block.yml", &block);
+        write(&d, ".github/workflows/flow.yml", &flow);
+        write(&d, ".github/workflows/ok.yml", "name: ok\n");
+
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.workflows.len(), 1);
+        assert!(p.workflows[0].path.ends_with("ok.yml"));
+        assert_eq!(p.parse_errors.len(), 2);
+        for (path, error) in &p.parse_errors {
+            assert!(path.ends_with("block.yml") || path.ends_with("flow.yml"));
+            assert!(error.contains("YAML nesting exceeds"), "{error}");
+        }
+        let allowed = format!(
+            "{}value{}",
+            "[".repeat(MAX_WORKFLOW_YAML_DEPTH),
+            "]".repeat(MAX_WORKFLOW_YAML_DEPTH)
+        );
+        assert!(check_workflow_yaml_depth(&allowed).is_ok());
     }
 
     #[test]
