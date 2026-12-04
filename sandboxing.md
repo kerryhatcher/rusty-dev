@@ -387,6 +387,9 @@ fn landlock_is_partially_enforced() {
     let status = apply_landlock(dir.path(), CompatLevel::BestEffort)
         .expect("apply landlock");
     assert_eq!(status, RulesetStatus::PartiallyEnforced);
+
+    let err = std::fs::read_to_string("/etc/passwd").expect_err("read must fail");
+    assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
 }
 ```
 

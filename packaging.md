@@ -864,11 +864,19 @@ uses this configuration with `git_release_draft = true` in
    waits for them before it publishes. Do not put uploads in `host-jobs`.
    These jobs run at the same time as the `host` job, which can publish
    before they finish.
+   `dist` starts all `global-artifacts-jobs` at the same time. Thus, put the
+   packaging, signing, checksum, and attestation steps in one reusable
+   workflow, in that order. If they are separate jobs, the checksum job can
+   finish before the packages exist.
 5. Run the `distribute` jobs, such as winget, as `post-announce-jobs`. These
    jobs are reusable workflows. They get the `dist` plan as the `plan` input,
    not the `release-plz` outputs. Read the tag and version from the plan, for
-   example `jq -r '.announcement_tag' <<< "$PLAN"`, and remove the `needs`
-   list of the example `distribute` job.
+   example `jq -r '.announcement_tag' <<< "$PLAN"`. Remove the `needs` list
+   and the `if` condition of the example `distribute` job, because the
+   `release` job outputs do not exist in the `dist` workflow. A
+   `post-announce-jobs` job runs only after `dist` publishes a release. To skip
+   releases that do not contain `my-tool`, select from the plan, for example
+   `jq -e '.releases[] | select(.app_name == "my-tool")' <<< "$PLAN"`.
 6. The `dist` workflow runs on the tag, not on `main`. If the `release`
    environment allows only `main`, add a deployment rule for the release tag
    pattern, such as `v*`. Keep the required reviewers on the environment.
