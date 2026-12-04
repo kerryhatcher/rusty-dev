@@ -61,7 +61,7 @@ Follow the Command Line Interface Guidelines (`clig.dev`):
 
 - Write primary data to `stdout`; write diagnostics, progress, and errors to `stderr`.
 - Provide `--json` (or another structured output mode) when scripts consume the output.
-- Decide whether to emit color separately for `stdout` and `stderr`. Check each stream independently so piping `stdout` does not remove useful color from terminal diagnostics on `stderr`. Support `NO_COLOR`, `CLICOLOR_FORCE`, and a `--color=auto|always|never` option; `clap::ColorChoice` provides the flag's `Auto`, `Always`, and `Never` values. `anstyle` defines styles, while `anstream` and `anstyle-query` provide stream-aware color handling.
+- Decide whether to emit color separately for `stdout` and `stderr`. Check each stream independently so piping `stdout` does not remove useful color from terminal diagnostics on `stderr`. Support `NO_COLOR`, `CLICOLOR_FORCE`, and a `--color=auto|always|never` option; `clap::ColorChoice` provides the flag's `Auto`, `Always`, and `Never` values. `anstyle` defines styles, while `anstream` and `anstyle-query` provide stream-aware color handling. In auto mode, a nonempty `NO_COLOR` takes precedence over a nonempty `CLICOLOR_FORCE`; explicit `always` or `never` choices override auto detection.
 - Return standard exit codes: `0` success, `1` runtime error, `2` CLI usage/argument error.
 - Never panic on malformed files, invalid UTF-8, or broken pipes; return a clear error message and non-zero exit code.
 
@@ -83,7 +83,13 @@ use std::io;
 
 fn main() -> io::Result<()> {
     // Install any other panic hooks before this call.
-    let mut terminal = ratatui::try_init()?;
+    let mut terminal = match ratatui::try_init() {
+        Ok(terminal) => terminal,
+        Err(init_error) => {
+            let _ = ratatui::try_restore();
+            return Err(init_error);
+        }
+    };
     let app_result = app(&mut terminal);
     let restore_result = ratatui::try_restore();
     app_result.and(restore_result)
@@ -108,7 +114,7 @@ fn app(terminal: &mut DefaultTerminal) -> io::Result<()> {
 
 ## Security Rules
 
-- **Never pass secrets as CLI arguments** (visible to other local users in the process table). Read tokens/secrets from environment variables, permission-restricted files, or `stdin`.
+- **Never pass secrets as CLI arguments** (visible to other local users in the process table). Authorized same-user processes can read the initial environment through Linux's `/proc/<pid>/environ`, and child processes inherit environment variables by default. Prefer permission-restricted files or `stdin` for long-lived secrets. Before spawning a child, remove secret variables with `Command::env_remove`, or use `Command::env_clear` and add back an allowlist of required variables.
 - Validate file paths before writing files or extracting archives to prevent path traversal.
 - Never pass untrusted input to a shell (`sh -c`). Use `std::process::Command` with explicit argument arrays.
 

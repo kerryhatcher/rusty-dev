@@ -69,7 +69,9 @@ human users can both use the tool reliably.
   terminal diagnostics on `stderr`. Support `NO_COLOR`, `CLICOLOR_FORCE`, and a
   `--color=auto|always|never` option; `clap::ColorChoice` provides the flag's
   `Auto`, `Always`, and `Never` values. `anstyle` defines styles, while
-  `anstream` and `anstyle-query` provide stream-aware color handling.
+  `anstream` and `anstyle-query` provide stream-aware color handling. In auto
+  mode, a nonempty `NO_COLOR` takes precedence over a nonempty
+  `CLICOLOR_FORCE`; explicit `always` or `never` choices override auto detection.
 - Return standard exit codes: `0` for success, `1` for runtime errors, and `2` for
   command-line usage errors.
 - Do not panic on malformed files, invalid UTF-8, or broken pipes. Return a clear
@@ -102,7 +104,13 @@ use std::io;
 
 fn main() -> io::Result<()> {
     // Install any other panic hooks before this call.
-    let mut terminal = ratatui::try_init()?;
+    let mut terminal = match ratatui::try_init() {
+        Ok(terminal) => terminal,
+        Err(init_error) => {
+            let _ = ratatui::try_restore();
+            return Err(init_error);
+        }
+    };
     let app_result = app(&mut terminal);
     let restore_result = ratatui::try_restore();
     app_result.and(restore_result)
@@ -130,11 +138,13 @@ channel so the interface stays responsive.
 ## Security considerations
 
 - Do not pass secrets such as API tokens as command-line arguments. Other local
-  users can inspect command-line arguments in the process table. Read secrets from
-  files with restricted permissions or `stdin`; the same user can often read
-  environment variables through `/proc/<pid>/environ`, and child processes inherit
-  them. Clear secret variables before spawning children. Prefer files or `stdin`
-  for long-lived secrets.
+  users can inspect command-line arguments in the process table. Authorized
+  same-user processes can read the initial environment through Linux's
+  `/proc/<pid>/environ`, and child processes inherit environment variables by
+  default. Prefer permission-restricted files or `stdin` for long-lived secrets.
+  Before spawning a child, remove secret variables with
+  `Command::env_remove`, or use `Command::env_clear` and add back an allowlist of
+  required variables.
 - Validate file paths before you write or extract archives to prevent path
   traversal.
 - Do not pass untrusted input to a shell command. Use `std::process::Command` with
@@ -181,7 +191,7 @@ mod tests {
 
 - Build precompiled archives for `x86_64` and `aarch64` targets on Linux, macOS,
   and Windows. [`dist` (formerly `cargo-dist`)](https://axodotdev.github.io/cargo-dist/)
-  generate GitHub Actions workflows, shell installers, PowerShell installers, and
+  generates GitHub Actions workflows, shell installers, PowerShell installers, and
   Homebrew formulas.
 - Include generated shell completions and `man` pages in each release archive.
 - Publish SHA-256 checksums, build provenance attestations, and a software bill of
