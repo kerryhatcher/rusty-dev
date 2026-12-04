@@ -191,7 +191,7 @@ Keep records that link the repository controls to the applicable frameworks.
   (2022-09-27), which describes the security functions of operating systems in
   Common Criteria terms.
 - **Automotive and avionics security.** ISO/SAE 21434, "Road Vehicles -
-  Cybersecurity Engineering", was issued on 2021-08-30 and SAE lists it as
+  Cybersecurity Engineering", was issued on 2021-08-31 and SAE lists it as
   current (DOI 10.4271/ISO/SAE21434). EUROCAE ED-202B, "Airworthiness
   Security Process Specification" (October 2024), supersedes ED-202A (June
   2014). RTCA publishes the matching document as DO-326B. Get the text from

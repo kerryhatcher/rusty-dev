@@ -353,8 +353,10 @@ that could not be read are not listed here. Refer to
 - **POSIX realtime profiles.** IEEE 1003.13-2003 defines the realtime and
   embedded profiles (PSE51 to PSE54). The Open Group lists certification
   for the PSE52 and PSE54 profiles. Get the standard from IEEE.
-- **VSX-PCTS2016.** The Open Group's POSIX conformance test suite covers IEEE
-  1003.1-2017 System Interfaces. It is free for organizations that submit a
+- **VSX-PCTS2016.** The Open Group's POSIX conformance test suite lists
+  1003.1-2016 System Interfaces as its product standard. Another Open Group
+  page for the suite names the 2017 edition, so confirm the edition before
+  you cite it. It is free for organizations that submit a
   product for certification. The Open Group also gives open source projects a
   twelve-month free licence. Refer to
   [VSX-PCTS2016](https://www.opengroup.org/testing/testsuites/vsxpcts2016.htm).

@@ -119,7 +119,7 @@ requirements. Get the text from the publisher before you cite a clause.
 
 - **SAE JA1020_202603.** "Safety and Cybersecurity Recommendations for the
   Use of the Rust Language in Critical Systems". SAE lists it as issued on
-  2026-03-24, 44 pages, from the Functional Safety Committee, with the SAE
+  2026-03-25, 44 pages, from the Functional Safety Committee, with the SAE
   status "Historical" (DOI 10.4271/JA1020_202603). Its text was not available
   for review.
 - **ISO/PAS 8926:2024.** "Road vehicles - Functional safety - Use of
@@ -132,7 +132,9 @@ requirements. Get the text from the publisher before you cite a clause.
 - **FAA AC 20-148.** "Reusable Software Components" (2004-12-07).
 - **Multi-core processors.** FAA AC 20-193, "Use of Multi-Core Processors"
   (2024-01-08), and EASA AMC 20-193, "Use of multi-core processors" (ED
-  Decision 2022/001/R, 2022-01-26), list the same ten objectives. The earlier
+  Decision 2022/001/R, 2022-01-26), list the same nine objectives.
+  Objective `MCP_Resource_Usage_2` is reserved in both and is covered by the
+  COTS-8 objective of AC/AMC 20-152A. The earlier
   CAST-32A position paper (November 2016, Rev 0) states that it is not
   official policy or guidance. The FAA's CAST page says the CAST-32A link will
   be removed after A(M)C 20-193 is published.
