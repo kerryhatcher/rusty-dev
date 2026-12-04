@@ -18,7 +18,7 @@
   4. `semver` (libraries): Checkout with `fetch-depth: 0` (or fetch `origin/main` with full history so merge-base is available), then run `cargo semver-checks --baseline-rev "$(git merge-base HEAD origin/main)" --release-type minor` (or `major` when PR title has `!`).
   5. `security`: `cargo audit`, `cargo deny check`, Trivy (`vuln,secret`, `exit-code: "1"`, `skip-dirs: target`, pinned binary `version`), `zizmor`, and informational `cargo geiger`.
   6. `vet`: `cargo vet --locked`.
-  7. `ci-success`: `if: always()`, `needs` every job above, fails unless each result is `success` (`echo "$NEEDS" | jq -e 'all(.[]; .result == "success")'` with `NEEDS: ${{ toJSON(needs) }}`). Require this one check (plus `semver` and `pr-title`) in the branch ruleset, not the matrix job names.
+  7. `ci-success`: `if: always()`, `needs` `test`, `lint`, `msrv`, `security` and `vet` (not `semver`, which is skipped for non-libraries and a skipped result fails the check), fails unless each result is `success` (`echo "$NEEDS" | jq -e 'all(.[]; .result == "success")'` with `NEEDS: ${{ toJSON(needs) }}`). Require this one check (plus `semver` and `pr-title`) in the branch ruleset, not the matrix job names.
 
 ## Conventional Commits Enforcement
 

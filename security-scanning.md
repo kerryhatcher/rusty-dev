@@ -110,7 +110,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
-          tool: just@1.59.0,cargo-audit@0.23.0,cargo-deny@0.22.3
+          tool: just@1.59.0,cargo-audit@0.23.0,cargo-deny@0.22.1
           fallback: none
       - run: cargo install --locked cargo-geiger@0.14.0
         continue-on-error: true
