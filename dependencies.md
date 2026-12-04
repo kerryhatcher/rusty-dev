@@ -122,8 +122,8 @@ vulnerabilities or `unsafe` code.
 2. Examine the dependency tree with `cargo tree`.
 3. Examine duplicate versions with `cargo tree -d`.
 4. Use the Cargo lint `cargo::unused_dependencies`. Cargo 1.100 adds this lint
-   and sets it to `"warn"`. It examines the dependency tables for each target
-   of the package.
+   and sets it to `"warn"`. It examines the dependency tables that the built
+   targets use.
 5. Use [`cargo-machete`](https://github.com/bnjbvr/cargo-machete) for
    `[dev-dependencies]`. The Cargo lint does not examine that table.
 
@@ -142,11 +142,15 @@ unused_dependencies = "deny"
 `-D warnings` does not change the level of a Cargo lint. To make CI fail on an
 unused dependency, set `"deny"` in `[lints.cargo]`. Add that table only if
 `rust-version` is `"1.100"` or later. Cargo before 1.100 reports the table as
-an unused manifest key and ignores it.
+an unused manifest key and ignores it. In a workspace, set it in
+`[workspace.lints.cargo]` in the root `Cargo.toml` and inherit it with
+`[lints] workspace = true`. Refer to
+[Unused dependencies](scaffolding.md#unused-dependencies).
 
-`cargo machete --with-metadata` also examines `[dev-dependencies]`. Without
-`--with-metadata`, `cargo-machete` examines only `[dependencies]` and
-`[build-dependencies]`. The `--with-metadata` flag can change `Cargo.lock`.
+`cargo machete --with-metadata` examines `[dependencies]`, `[build-dependencies]`,
+and `[dev-dependencies]`. Without `--with-metadata`, `cargo-machete` examines
+only `[dependencies]`, so it does not report an unused `[build-dependencies]`
+entry. The `--with-metadata` flag can change `Cargo.lock`.
 
 ### Default features and pure-Rust backends
 

@@ -104,8 +104,7 @@ false positive occurs for a dependency that only `tests/cli.rs` uses. With
 `--all-targets` and `-D warnings`, the check then fails.
 
 Use the Cargo lint `cargo::unused_dependencies` instead. Cargo 1.100 adds this
-lint. It is a warning by default and it examines the dependency tables for each
-target of the package. Configure it in `[lints.cargo]`:
+lint. It is a warning by default. Configure it in `[lints.cargo]`:
 
 ```toml
 [lints.cargo]
@@ -113,11 +112,27 @@ unused_dependencies = "deny"
 ```
 
 - `-D warnings` does not change the level of a Cargo lint. Set the level in
-  `[lints.cargo]`. The `"warn"` level does not fail the check.
-- Cargo 1.100 gives this diagnostic for `cargo check` and `cargo clippy`. It
-  does not give it for `cargo build`.
-- Cargo does not examine `[dev-dependencies]`. Use `cargo machete --with-metadata`
-  to find an unused dev-dependency. Refer to [Dependencies](dependencies.md#unused-dependencies).
+  `[lints.cargo]`. The `"warn"` level does not fail the check. At the `"deny"`
+  level, an unused dependency also fails a local `cargo build`.
+- Cargo examines only the dependency tables that the built targets use.
+  `cargo check`, `cargo build`, and `cargo clippy` examine `[dependencies]` and
+  `[build-dependencies]`. `--all-targets` does not add `[dev-dependencies]`.
+  Cargo never examines that table, because no target selection includes every
+  target that uses it.
+- For `[dev-dependencies]`, use `cargo machete --with-metadata` to find an
+  unused entry. Refer to [Dependencies](dependencies.md#unused-dependencies).
+- In a workspace, set the lint in `[workspace.lints.cargo]` in the root
+  `Cargo.toml` and inherit it in each member with `[lints] workspace = true`:
+
+  ```toml
+  [workspace.lints.cargo]
+  unused_dependencies = "deny"
+  ```
+
+  A member that inherits the lint table cannot also set `[lints.cargo]`: Cargo
+  rejects the manifest with `cannot override 'workspace.lints' in 'lints'`.
+  A virtual workspace root cannot set `[lints.cargo]` either: Cargo rejects it
+  with `this virtual manifest specifies a 'lints' section, which is not allowed`.
 - Cargo before 1.100 reports the table as an unused manifest key
   (`unused manifest key: lints.cargo`) and ignores it. Add `[lints.cargo]` only
   if `rust-version` is `"1.100"` or later. An older Cargo gives a warning, not

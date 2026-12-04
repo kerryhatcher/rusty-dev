@@ -23,7 +23,9 @@ unsafe_code = "forbid"
 # lint. It warns by default; set "deny" to fail CI. Never set the rustc lint
 # unused_crate_dependencies (false positives on lib+bin and on dev-dependencies
 # used only by tests). It does not check [dev-dependencies]: use
-# `cargo machete --with-metadata` for those.
+# `cargo machete --with-metadata` for those. In a workspace, put this lint in
+# [workspace.lints.cargo] in the root Cargo.toml; a member that inherits its
+# lint table cannot also set [lints.cargo].
 # [lints.cargo]
 # unused_dependencies = "deny"
 
