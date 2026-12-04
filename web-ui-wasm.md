@@ -14,7 +14,7 @@ Select a framework that matches your reactivity model, server-side rendering
 |-----------|-------|------------|----------|
 | [Leptos](https://leptos.dev/) | Fine-grained reactive signals without a Virtual DOM | `cargo-leptos` or `trunk` | High-performance web applications, SSR with hydration, and full-stack Rust |
 | [Dioxus](https://dioxuslabs.com/) | Virtual DOM with `rsx!` components | `dx` (Dioxus CLI) | Multi-platform products that share UI code across web, desktop, and mobile |
-| [Yew](https://yew.rs/) | Component and hook model | `trunk` | Mature single-page applications (SPAs) with stable APIs |
+| [Yew](https://yew.rs/) | Component and hook model | `trunk` | Mature single-page applications (SPAs); pre-1.0, so expect breaking changes between minor versions |
 
 Put shared request types, response types, and validation rules in a separate
 workspace crate. Compile that crate for both the browser (`wasm32-unknown-unknown`)
@@ -35,13 +35,13 @@ targets = ["wasm32-unknown-unknown"]
 
 Use these standard tools to compile and package the frontend:
 
-- [`wasm-bindgen`](https://rustwasm.github.io/wasm-bindgen/): Generates the
+- [`wasm-bindgen`](https://wasm-bindgen.github.io/wasm-bindgen/): Generates the
   JavaScript glue code and bindings to Web APIs (`web-sys`, `js-sys`). Pin the
   `wasm-bindgen-cli` version in CI to match the `wasm-bindgen` crate version in
   `Cargo.lock`.
-- [`Trunk`](https://trunkrs.dev/): Builds, bundles, hashes, and serves client-side
+- [`Trunk`](https://trunk-rs.github.io/trunk/): Builds, bundles, hashes, and serves client-side
   WASM applications from an `index.html` entry point.
-- [`wasm-pack`](https://rustwasm.github.io/wasm-pack/): Compiles Rust crates into
+- [`wasm-pack`](https://wasm-bindgen.github.io/wasm-pack/): Compiles Rust crates into
   reusable npm packages for JavaScript or TypeScript projects.
 - [`cargo-leptos`](https://github.com/leptos-rs/cargo-leptos): Compiles both the
   server binary and the client WASM bundle for full-stack Leptos applications.
@@ -69,14 +69,20 @@ settings instead of the default `release` profile:
   `[[workspace.metadata.leptos]]` (multi-package workspace with separate
   frontend and server crates).
 - **Cargo**: Pass `--profile wasm-release`.
-- **`Trunk`**: Pass `trunk build --cargo-profile wasm-release`, or set
-  `data-cargo-profile="wasm-release"` on the `rust` `<link>` in `index.html`.
+- **`Trunk`**: Pass `trunk build --release --cargo-profile wasm-release`, or set
+  `data-cargo-profile-release="wasm-release"` on the `rust` `<link>` in `index.html`
+  (together with `--release`). A `data-cargo-profile` attribute in `index.html`
+  overrides the `--cargo-profile` command-line flag.
 
 Apply these additional size controls:
 
 - Post-process release `.wasm` files with `wasm-opt` from Binaryen (`-Oz` for
   smallest size or `-O3` for speed). `Trunk` and `wasm-pack` can invoke `wasm-opt`
-  automatically.
+  automatically. `Trunk` runs `wasm-opt` only in `--release` builds, so a custom
+  cargo profile without `--release` silently skips it; `data-wasm-opt` only
+  selects the optimization level (for example `data-wasm-opt="z"`) and is
+  ignored outside release. `cargo-leptos` already runs `wasm-opt` with `-Oz`
+  on release builds.
 - Keep `console_error_panic_hook` for readable browser panic messages during
   development. Avoid large formatting dependencies where size is critical.
 - Serve `.wasm` assets with the `Content-Type: application/wasm` header so
@@ -115,7 +121,7 @@ Combine native Rust tests with headless browser tests.
    them on the host target with `cargo nextest run --locked`. Refer to
    [Testing strategy](testing.md).
 2. Write browser-specific tests with
-   [`wasm-bindgen-test`](https://rustwasm.github.io/wasm-bindgen/wasm-bindgen-test/index.html)
+   [`wasm-bindgen-test`](https://wasm-bindgen.github.io/wasm-bindgen/wasm-bindgen-test/index.html)
    for DOM manipulation, storage APIs, and `fetch` wrappers.
 3. Start browser tests in CI with a headless browser driver:
 
@@ -143,10 +149,13 @@ wasm-pack test --headless --chrome
 
 ## Further reading
 
-- [Rust and WebAssembly Book](https://rustwasm.github.io/docs/book/)
-- [The `wasm-bindgen` Guide](https://rustwasm.github.io/wasm-bindgen/)
-- [MDN: CSP `script-src` (`'wasm-unsafe-eval'`)](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/script-src)
+- [Rust and WebAssembly Book](https://rustwasm.github.io/docs/book/) (archived:
+  the `rustwasm` GitHub organization was sunset in September 2025; see the
+  [wasm-bindgen guide](https://wasm-bindgen.github.io/wasm-bindgen/) for
+  maintained documentation)
+- [The `wasm-bindgen` Guide](https://wasm-bindgen.github.io/wasm-bindgen/)
+- [MDN: CSP `script-src` (`'wasm-unsafe-eval'`)](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src)
 - [Leptos Book](https://book.leptos.dev/)
-- [Dioxus documentation](https://dioxuslabs.com/learn/)
+- [Dioxus documentation](https://dioxuslabs.com/learn/0.7/)
 - [Yew documentation](https://yew.rs/docs/getting-started/introduction)
-- [Trunk documentation](https://trunkrs.dev/)
+- [Trunk documentation](https://trunk-rs.github.io/trunk/)
