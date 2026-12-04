@@ -676,7 +676,12 @@ fn explicit_package_workspace_selects_target_for_gitignore() {
         );
         let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
         assert_eq!(
-            PathBuf::from(metadata["target_directory"].as_str().unwrap()),
+            PathBuf::from(metadata["target_directory"].as_str().unwrap())
+                .parent()
+                .unwrap()
+                .canonicalize()
+                .unwrap()
+                .join("target"),
             workspace.canonicalize().unwrap().join("target")
         );
         for (pattern, expected) in [(target_pattern, "pass"), ("/tools/cli/target/", "fail")] {
@@ -770,7 +775,12 @@ fn cargo_workspace_target_matches_gitignore_for_implicit_and_excluded_crates() {
             project.join("target")
         };
         assert_eq!(
-            cargo_target,
+            cargo_target
+                .parent()
+                .unwrap()
+                .canonicalize()
+                .unwrap()
+                .join("target"),
             expected_target
                 .parent()
                 .unwrap()
@@ -836,7 +846,12 @@ fn workspace_discovery_continues_above_excluding_workspace() {
     );
     let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
     assert_eq!(
-        PathBuf::from(metadata["target_directory"].as_str().unwrap()),
+        PathBuf::from(metadata["target_directory"].as_str().unwrap())
+            .parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap()
+            .join("target"),
         root.canonicalize().unwrap().join("target")
     );
     let output = cmd()
