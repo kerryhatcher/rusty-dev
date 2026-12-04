@@ -174,6 +174,7 @@ const CLIPPY_GROUPS: &[&str] = &[
     "cargo",
     "complexity",
     "correctness",
+    "default",
     "nursery",
     "pedantic",
     "perf",
@@ -191,6 +192,33 @@ fn lint_priority(v: &Value) -> Option<i64> {
     }
 }
 
+/// Describes the first lint group that shares a priority with an individual lint at a different level.
+fn priority_conflict(table: &Table) -> Option<String> {
+    let individual: Vec<(&str, &str, i64)> = table
+        .iter()
+        .filter(|(name, _)| name.as_str() != "warnings" && !CLIPPY_GROUPS.contains(&name.as_str()))
+        .filter_map(|(name, value)| {
+            Some((name.as_str(), lint_level(value)?, lint_priority(value)?))
+        })
+        .collect();
+    for group in CLIPPY_GROUPS {
+        let Some(value) = table.get(*group) else {
+            continue;
+        };
+        let (Some(level), Some(priority)) = (lint_level(value), lint_priority(value)) else {
+            continue;
+        };
+        if let Some((name, _, _)) = individual.iter().find(|(_, lint_level, lint_priority)| {
+            *lint_priority == priority && *lint_level != level
+        }) {
+            return Some(format!(
+                "clippy lint group {group} priority {priority} conflicts with individual lint {name} at a different level"
+            ));
+        }
+    }
+    None
+}
+
 fn clippy_lints(p: &Project) -> Outcome {
     each_package(
         p,
@@ -205,43 +233,19 @@ fn clippy_lints(p: &Project) -> Outcome {
                         .is_some_and(|l| matches!(l, "warn" | "deny" | "forbid"))
                 })
                 .collect();
-            if off.is_empty() {
-                let Some(table) = t else {
-                    return Ok(());
-                };
-                let individual: Vec<(&str, &str, i64)> = table
-                    .iter()
-                    .filter(|(name, _)| {
-                        name.as_str() != "warnings" && !CLIPPY_GROUPS.contains(&name.as_str())
-                    })
-                    .filter_map(|(name, value)| {
-                        Some((name.as_str(), lint_level(value)?, lint_priority(value)?))
-                    })
-                    .collect();
-                for group in CLIPPY_GROUPS {
-                    let Some(value) = table.get(*group) else {
-                        continue;
-                    };
-                    let (Some(level), Some(priority)) = (lint_level(value), lint_priority(value))
-                    else {
-                        continue;
-                    };
-                    if let Some((name, _, _)) =
-                        individual.iter().find(|(_, lint_level, lint_priority)| {
-                            *lint_priority == priority && *lint_level != level
-                        })
-                    {
-                        return Err(format!(
-                            "clippy lint group {group} priority {priority} conflicts with individual lint {name} at a different level"
-                        ));
-                    }
-                }
-                Ok(())
-            } else {
-                Err(format!(
+            if !off.is_empty() {
+                return Err(format!(
                     "clippy lint group missing or allowed: {}",
                     off.join(", ")
-                ))
+                ));
+            }
+            // The workspace table is checked on its own: a root package with its
+            // own `[lints]` does not inherit it, but Clippy still lints it.
+            let workspace =
+                root.and_then(|r| get(r, &["workspace", "lints", "clippy"])?.as_table());
+            match t.into_iter().chain(workspace).find_map(priority_conflict) {
+                Some(conflict) => Err(conflict),
+                None => Ok(()),
             }
         },
     )
@@ -529,6 +533,58 @@ mod tests {
             "Cargo.toml",
             &format!(
                 "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -3 }}\npedantic = {{ level = \"warn\", priority = -3 }}\nnursery = {{ level = \"warn\", priority = -2 }}\nmodule_name_repetitions = \"allow\"\n"
+            ),
+        )]);
+        assert!(passes(&clippy_lints(&p)));
+    }
+
+    #[test]
+    fn clippy_lint_groups_cover_default_and_optional_groups() {
+        let base = "all = { level = \"warn\", priority = -1 }\npedantic = { level = \"warn\", priority = -1 }\n";
+        // `default` is a Clippy group, so it ties with an individual lint.
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\n{base}default = \"warn\"\nneedless_return = \"allow\"\n"
+            ),
+        )]);
+        assert!(failure(&clippy_lints(&p)).0.contains("default"));
+        // Groups are never compared with each other.
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = \"warn\"\ndefault = \"allow\"\n"
+            ),
+        )]);
+        assert!(passes(&clippy_lints(&p)));
+        // An optional group at the same priority as an individual lint conflicts.
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -3 }}\npedantic = {{ level = \"warn\", priority = -3 }}\nnursery = {{ level = \"warn\", priority = -2 }}\nmodule_name_repetitions = {{ level = \"allow\", priority = -2 }}\n"
+            ),
+        )]);
+        assert!(failure(&clippy_lints(&p)).0.contains("nursery"));
+    }
+
+    #[test]
+    fn clippy_workspace_table_conflicts_with_root_package_own_lints() {
+        let ok_pkg = "[lints.clippy]\nall = { level = \"warn\", priority = -1 }\npedantic = { level = \"warn\", priority = -1 }\n";
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}{ok_pkg}[workspace]\n[workspace.lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = \"warn\"\nmodule_name_repetitions = \"allow\"\n"
+            ),
+        )]);
+        let msg = failure(&clippy_lints(&p)).0;
+        assert!(
+            msg.contains("pedantic") && msg.contains("priority 0"),
+            "{msg}"
+        );
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}{ok_pkg}[workspace]\n[workspace.lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = {{ level = \"warn\", priority = -1 }}\nmodule_name_repetitions = \"allow\"\n"
             ),
         )]);
         assert!(passes(&clippy_lints(&p)));
