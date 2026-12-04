@@ -108,6 +108,14 @@ fn valid_input_prints_configured_name() {
   environment variables can cause a race condition.
 - Use `tempfile::tempdir()` in filesystem tests. It removes a temporary
   directory when its handle goes out of scope.
+- Keep a dependency that only an integration test uses in `[dev-dependencies]`.
+  The Cargo lint `cargo::unused_dependencies` does not examine that table. Do
+  not set `unused_crate_dependencies` to find it: that `rustc` lint reports the
+  dev-dependency as unused in the library and binary targets. Use
+  `cargo machete --with-metadata` instead. Refer to
+  [Unused dependencies](dependencies.md#unused-dependencies).
+
+Bessemer checks test use with `testing/nextest` (L2) and `testing/coverage` (L2).
 
 ## Property-based testing
 
@@ -127,6 +135,8 @@ proptest! {
 }
 ```
 
+Bessemer checks for a dev-dependency with `testing/property-tests` (L3).
+
 ## Mutation testing, coverage, and `unsafe` verification
 
 - [`cargo-mutants`](https://mutants.rs/) changes the code and checks if the test
@@ -141,6 +151,8 @@ proptest! {
   Miri can identify aliasing violations, uninitialized reads, and incorrect
   pointer provenance. For critical invariants, you can use bounded model checking
   with [Kani](https://model-checking.github.io/kani/).
+
+Bessemer checks mutation testing with `testing/mutation` (L3).
 
 ## Regression tests
 

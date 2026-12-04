@@ -82,7 +82,7 @@ Pin the compiler channel and cross-compilation targets in
 ```toml
 # rust-toolchain.toml
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 targets = [
   "thumbv7em-none-eabihf",       # Cortex-M4F or M7F with an FPU only
@@ -334,7 +334,43 @@ before you flash hardware.
   Refer to [Release automation](releases.md).
 - For safety-critical industrial, automotive, or medical products (for example,
   IEC 61508 or ISO 26262), evaluate a qualified Rust compiler toolchain such as
-  [Ferrocene](https://ferrocene.dev/).
+  [Ferrocene](https://ferrocene.dev/). Refer to
+  [Safety-critical Rust](safety-critical.md).
+
+## Operating-system and POSIX references
+
+Some Rust firmware runs on a small operating system or targets a POSIX
+interface. These references were checked against their own pages. Standards
+that could not be read are not listed here. Refer to
+[issue #42](https://github.com/kerryhatcher/rusty-dev/issues/42).
+
+- **POSIX.1-2024.** "POSIX.1-2024 is simultaneously IEEE Std 1003.1-2024 and
+  The Open Group Standard Base Specifications, Issue 8." Read it at
+  [The Open Group](https://pubs.opengroup.org/onlinepubs/9799919799/). Use the
+  Issue 8 text when you state which interfaces your Rust code needs.
+- **UNIX trademark.** The Open Group states that only systems that are fully
+  compliant and certified to the Single UNIX Specification may use the UNIX
+  trademark. Test against POSIX without claiming the brand. Refer to
+  [UNIX certification](https://www.opengroup.org/certifications/unix) for the
+  terms.
+- **Linux testing.** The [Linux Test Project](https://github.com/linux-test-project/ltp)
+  (LTP) is a joint project that SGI, OSDL, and Bull started.
+- **AUTOSAR Adaptive Platform.** AUTOSAR states that the platform runs on a
+  POSIX-based operating system and recommends the PSE51 profile for
+  safety-relevant, real-time embedded systems. Refer to the
+  [AUTOSAR Adaptive Platform](https://www.autosar.org/standards/adaptive-platform).
+- **FACE.** The [FACE Technical Standard](https://www.opengroup.org/face) is
+  The Open Group's Future Airborne Capability Environment standard.
+- **Boot requirements.** Arm's
+  [EBBR](https://github.com/ARM-software/ebbr) specification defines boot
+  requirements for embedded systems.
+- **Related projects.** [Eclipse S-CORE](https://github.com/eclipse-score) is
+  an open-source core stack for software-defined vehicles and includes a safe
+  async runtime for Rust. [seL4 Microkit](https://github.com/seL4/microkit)
+  lets system designers create static software systems.
+  [HAMR](https://hamr.sireum.org) generates Rust, C, and Slang code from models
+  of critical systems. [Veecle OS](https://github.com/veecle) is written in
+  Rust.
 
 ## Further reading
 
