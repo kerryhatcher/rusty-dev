@@ -33,6 +33,9 @@ Use the full Rust target triple in each archive name.
   the crate name, for example crate `ripgrep` and binary `rg`, use the crate
   name in the archive names or set `pkg-url` in
   `[package.metadata.binstall]`.
+- Put the binary at the top level of the archive or in a directory with the
+  archive name. For other layouts, such as a `bin/` directory, set `bin-dir`
+  in `[package.metadata.binstall]`.
 - Use `.tar.gz`, not `.tar.xz`, for the widest compatibility.
 - Do not use short names such as `x86_64-linux`. `cargo-binstall` cannot find
   these names without overrides.
@@ -844,6 +847,8 @@ create-release = false
 cargo-auditable = true
 installers = ["shell", "powershell"]
 github-attestations = true
+github-attestations-phase = "host"
+github-release = "host"
 targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-musl", "x86_64-pc-windows-msvc"]
 ```
 
@@ -878,7 +883,13 @@ uses this configuration with `git_release_draft = true` in
    shell and PowerShell installers, so they cannot see the installers. Make
    your checksum file and attestations cover only the files that your job
    makes. `dist` makes its own checksums for the archives and installers, and
-   `github-attestations = true` attests them.
+   `github-attestations = true` with `github-attestations-phase = "host"`
+   attests them. The default phase runs before `dist` builds the installers,
+   so it attests only the archives. The `host` phase needs
+   `github-release = "host"`.
+   release-plz pushes the tag before it creates the draft release. If the
+   `dist` `host` job starts before the draft exists, the upload fails. Run
+   the `dist` workflow again after the draft exists.
    `cargo-auditable = true` makes `dist` embed the dependency list in each
    binary. A later job cannot add it to a binary that is already built.
 5. Run the `distribute` jobs, such as winget, as `post-announce-jobs`. These

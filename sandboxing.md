@@ -460,7 +460,9 @@ WantedBy=multi-user.target
 `caps::clear` unconditionally. The unit already removes all capabilities with
 `CapabilityBoundingSet=`. The `@sandbox` group allows the Landlock and
 `seccomp` system calls. Some systemd versions do not include them in
-`@system-service`.
+`@system-service`. systemd 254 added `@sandbox`. On older systemd, replace
+`@sandbox` with `landlock_create_ruleset landlock_add_rule
+landlock_restrict_self seccomp`.
 
 Change the unit for the service:
 
