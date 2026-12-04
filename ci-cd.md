@@ -15,7 +15,7 @@ SHAs for GitHub Actions.
 3. Use `concurrency` to cancel a previous pull request job after a new push.
    Do not cancel jobs for `main`.
 4. Use `Swatinem/rust-cache` to cache `~/.cargo` and applicable files in `target/`.
-   This can decrease elapsed CI time by 50 to 80 percent.
+   This can decrease elapsed CI time.
 5. Scan `.github/workflows/` with `zizmor`. The scan can identify template injection and actions without full commit SHAs.
    It can also identify tokens that have more permissions than necessary.
 
@@ -65,7 +65,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
-          tool: cargo-nextest
+          tool: cargo-nextest@0.9.152
+          fallback: none
       - run: cargo nextest run --all-features --locked
       # If the package has no library target (src/lib.rs), omit the doctest command.
       - run: cargo test --doc --all-features --locked
@@ -118,7 +119,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
-          tool: just,cargo-audit,cargo-deny,cargo-geiger
+          tool: just@1.59.0,cargo-audit@0.23.0,cargo-deny@0.22.3
+          fallback: none
+      - run: cargo install --locked cargo-geiger@0.14.0
+        continue-on-error: true
       - run: cargo audit
       - run: cargo deny check
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -128,7 +132,7 @@ jobs:
           scanners: vuln,secret
           exit-code: "1"
           skip-dirs: target
-      - uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           advanced-security: false
       - run: just geiger
@@ -146,15 +150,17 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
-          tool: cargo-vet
+          tool: cargo-vet@0.10.4
+          fallback: none
       - run: cargo vet --locked
 ```
 
 ### The `semver` workflow (`.github/workflows/semver.yml`)
 
 The `semver` check uses the pull request title. Its workflow starts again
-when the title changes. Keep the `edited` trigger in the semver workflow
-to prevent title and description changes from starting the full test matrix.
+when the title changes. Use the `edited` trigger only in this separate
+workflow. The main CI workflow does not use `edited`, so a title or
+description change does not start the full test matrix again.
 
 ```yaml
 name: SemVer
@@ -192,7 +198,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
-          tool: cargo-semver-checks
+          tool: cargo-semver-checks@0.52.0
+          fallback: none
       - name: Check API changes against the base branch
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -307,7 +314,7 @@ Use these workflow security controls.
   hosted runners in September 2026.
 - Block access to secrets and write tokens from untrusted forks.
   `actions/checkout@v7` also blocks unsafe fork checkouts with the
-  `pull_request_target` trigger.
+  `pull_request_target` and `workflow_run` triggers.
 
 ## Records and scheduled checks
 
@@ -324,7 +331,8 @@ sensitive data or raw memory dumps as public artifacts.
 
 - [GitHub Actions secure use reference](https://docs.github.com/en/actions/reference/security/secure-use)
 - [zizmor: static security analysis for GitHub Actions](https://docs.zizmor.sh/)
-- [cargo-nextest in CI](https://nexte.st/docs/ci-features/)
+- [cargo-nextest: partitioning tests in CI](https://nexte.st/docs/ci-features/partitioning/)
+- [cargo-nextest: archiving test binaries](https://nexte.st/docs/ci-features/archiving/)
 - [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks)
 - [Swatinem/rust-cache](https://github.com/Swatinem/rust-cache)
 - [taiki-e/install-action](https://github.com/taiki-e/install-action)
