@@ -637,6 +637,68 @@ fn workspace_member_uses_workspace_target_for_gitignore() {
 }
 
 #[test]
+fn explicit_package_workspace_selects_target_for_gitignore() {
+    for (workspace_dir, workspace_path, workspace_manifest, target_pattern) in [
+        ("rust", "../../rust", "../tools/cli", "/rust/target/"),
+        ("", "../..", "tools/cli", "/target/"),
+    ] {
+        let d = project_dir();
+        let root = d.path();
+        let project = root.join("tools/cli");
+        let workspace = root.join(workspace_dir);
+        fs::create_dir_all(project.join("src")).unwrap();
+        fs::create_dir_all(&workspace).unwrap();
+        fs::write(project.join("src/lib.rs"), "").unwrap();
+        fs::write(project.join("Cargo.toml"), format!("[package]\nname='cli'\nversion='0.1.0'\nedition='2021'\nworkspace='{workspace_path}'\n")).unwrap();
+        fs::write(
+            workspace.join("Cargo.toml"),
+            format!("[workspace]\nmembers=['{workspace_manifest}']\nresolver='2'\n"),
+        )
+        .unwrap();
+        // An intervening workspace must not override the explicit path.
+        fs::write(root.join("tools/Cargo.toml"), "[workspace]\nresolver='2'\n").unwrap();
+        let metadata = std::process::Command::new("cargo")
+            .args([
+                "metadata",
+                "--no-deps",
+                "--format-version",
+                "1",
+                "--offline",
+            ])
+            .current_dir(&project)
+            .env_remove("CARGO_TARGET_DIR")
+            .output()
+            .unwrap();
+        assert!(
+            metadata.status.success(),
+            "{}",
+            String::from_utf8_lossy(&metadata.stderr)
+        );
+        let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
+        assert_eq!(
+            PathBuf::from(metadata["target_directory"].as_str().unwrap()),
+            workspace.canonicalize().unwrap().join("target")
+        );
+        for (pattern, expected) in [(target_pattern, "pass"), ("/tools/cli/target/", "fail")] {
+            fs::write(root.join(".gitignore"), pattern).unwrap();
+            let output = cmd()
+                .arg(&project)
+                .args(["--format", "json", "--fail-on", "never"])
+                .assert()
+                .success();
+            let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+            let finding = value["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["id"] == "local-dev/gitignore-target")
+                .unwrap();
+            assert_eq!(finding["status"], expected, "{pattern}");
+        }
+    }
+}
+
+#[test]
 fn cargo_workspace_target_matches_gitignore_for_implicit_and_excluded_crates() {
     for (implicit, ignore, expected) in [
         (true, "/target\n", "pass"),
@@ -707,7 +769,15 @@ fn cargo_workspace_target_matches_gitignore_for_implicit_and_excluded_crates() {
         } else {
             project.join("target")
         };
-        assert_eq!(cargo_target, expected_target);
+        assert_eq!(
+            cargo_target,
+            expected_target
+                .parent()
+                .unwrap()
+                .canonicalize()
+                .unwrap()
+                .join("target")
+        );
         let output = cmd()
             .arg(&project)
             .args(["--format", "json", "--fail-on", "never"])
@@ -767,7 +837,7 @@ fn workspace_discovery_continues_above_excluding_workspace() {
     let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
     assert_eq!(
         PathBuf::from(metadata["target_directory"].as_str().unwrap()),
-        root.join("target")
+        root.canonicalize().unwrap().join("target")
     );
     let output = cmd()
         .arg(&project)

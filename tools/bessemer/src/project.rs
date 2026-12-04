@@ -195,6 +195,18 @@ impl Project {
         {
             return root.join("target");
         }
+        if let Some(workspace) = self
+            .manifest
+            .as_ref()
+            .and_then(|m| m.get("package"))
+            .and_then(|p| p.get("workspace"))
+            .and_then(toml::Value::as_str)
+        {
+            let workspace = root.join(workspace);
+            return fs::canonicalize(&workspace)
+                .unwrap_or(workspace)
+                .join("target");
+        }
         for ancestor in root.ancestors().skip(1) {
             let Some(manifest) = read_bounded(&ancestor.join("Cargo.toml"))
                 .ok()
