@@ -109,9 +109,10 @@ timeout, and tracing observes responses from both. The timeout returns HTTP 408.
 For total body transfer deadlines, consider tower-http’s `RequestBodyDeadlineLayer`
 and `ResponseBodyDeadlineLayer`; they apply while bodies are polled, not while
 reading headers. Set header read timeouts at the reverse proxy. Bound concurrent
-requests at the proxy or with a shared `tower::limit::ConcurrencyLimitLayer` at
-the service boundary; configure backpressure and overload handling for the chosen
-placement.
+requests at the proxy or, when using `Router::layer`, with one
+`tower::limit::GlobalConcurrencyLimitLayer` (enable Tower’s `limit` feature).
+Axum applies layers to routes separately; this layer shares its semaphore across
+them. Configure backpressure and overload handling for the chosen placement.
 
 - Expose separate liveness (`/healthz`) and readiness (`/readyz`) endpoints; `/readyz` should probe database connectivity with a short timeout.
 
@@ -143,7 +144,7 @@ crate and workspace `.sqlx` directories. The `query*()` functions now accept
 ## Observability and Security Controls
 
 - Emit structured JSON logs with `tracing-subscriber` in production, controlled by `RUST_LOG`.
-- Propagate W3C Trace Context explicitly: register `opentelemetry_sdk`’s `TraceContextPropagator` globally, extract inbound headers using `opentelemetry-http`’s `HeaderExtractor`, and set that context as the request span’s parent using `tracing-opentelemetry`. For outbound requests, use `reqwest-middleware` with `reqwest-tracing` and its matching OpenTelemetry feature to inject context, or inject it yourself. Align OpenTelemetry crate versions; the tracing bridge alone does not propagate headers.
+- Propagate W3C Trace Context explicitly: register `opentelemetry_sdk`’s `TraceContextPropagator` globally, extract inbound headers using `opentelemetry-http`’s `HeaderExtractor`, and set that context as the request span’s parent using `tracing-opentelemetry`. For outbound requests, use `reqwest-middleware` with `reqwest-tracing` and its matching [OpenTelemetry feature](https://docs.rs/crate/reqwest-tracing/0.7.1/features) to inject context, or inject it yourself. Align OpenTelemetry crate versions; the tracing bridge alone does not propagate headers.
 - Validate auth tokens, authorization scopes, and request schemas on every protected route.
 - Configure strict CORS origins in `tower_http::cors::CorsLayer`—never combine wildcard origins with credentials.
 - Protect cookie-authenticated state-changing routes from CSRF. Consider `tower_http::csrf::CsrfLayer` (feature `csrf`), which checks `Sec-Fetch-Site` and `Origin`; configure trusted origins narrowly and validate proxy host handling. It permits requests with neither header, so assess clients and add token-based protection if that fallback is unsuitable.

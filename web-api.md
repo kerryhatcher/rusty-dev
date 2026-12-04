@@ -113,9 +113,10 @@ timeout, and tracing observes responses from both. The timeout returns HTTP 408.
 For total body transfer deadlines, consider tower-http’s `RequestBodyDeadlineLayer`
 and `ResponseBodyDeadlineLayer`; they apply while bodies are polled, not while
 reading headers. Set header read timeouts at the reverse proxy. Bound concurrent
-requests at the proxy or with a shared `tower::limit::ConcurrencyLimitLayer` at
-the service boundary; configure backpressure and overload handling for the chosen
-placement.
+requests at the proxy or, when using `Router::layer`, with one
+`tower::limit::GlobalConcurrencyLimitLayer` (enable Tower’s `limit` feature).
+Axum applies layers to routes separately; this layer shares its semaphore across
+them. Configure backpressure and overload handling for the chosen placement.
 
 Add explicit liveness (`/healthz`) and readiness (`/readyz`) endpoints. Make the
 readiness endpoint check database connectivity with a short timeout.
@@ -160,7 +161,7 @@ crate and workspace `.sqlx` directories. The `query*()` functions now accept
   `TraceContextPropagator` globally, extract inbound headers with
   `opentelemetry-http`’s `HeaderExtractor`, and set the extracted context as the
   request span’s parent using `tracing-opentelemetry`. For outbound requests, use
-  `reqwest-middleware` with `reqwest-tracing` and its matching OpenTelemetry feature
+  `reqwest-middleware` with `reqwest-tracing` and its matching [OpenTelemetry feature](https://docs.rs/crate/reqwest-tracing/0.7.1/features)
   to inject context, or inject it yourself. Align OpenTelemetry crate versions;
   the tracing bridge alone does not propagate headers.
 - Validate authentication tokens, authorization scopes, and request schemas on
