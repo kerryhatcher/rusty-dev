@@ -37,8 +37,11 @@ Slint crates declare the expression
 The `LicenseRef-Slint-*` identifiers are not in the SPDX license list, so
 `cargo-deny` only accepts them when you list them explicitly: either allow
 `GPL-3.0-only` (which satisfies the whole expression) or add the
-`LicenseRef-Slint-*` identifiers to `allow` or to a `[[licenses.clarify]]`
-entry when you select the royalty-free terms.
+`LicenseRef-Slint-*` identifier for the terms you select to the `allow` list
+(or a per-crate `[[licenses.exceptions]]` entry). A `[[licenses.clarify]]`
+entry only corrects the license expression `cargo-deny` detects for a crate;
+the corrected expression is still checked against `allow`, so clarify alone
+does not permit anything.
 
 ## Architecture and thread safety
 
