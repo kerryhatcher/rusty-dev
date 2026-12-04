@@ -196,7 +196,10 @@ serde = { version = "1", features = ["derive"] }
 toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
 
 # The default backend is the pure-Rust rust_backend (miniz_oxide). It needs no
-# C toolchain and no FFI call to libz-sys, so the defaults are enough.
+# C toolchain and no FFI call to libz-sys, so the defaults are enough for a
+# project that uses std. A no_std project must instead use:
+#   flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# because a default feature of flate2 requires std.
 flate2 = "1"
 ```
 
