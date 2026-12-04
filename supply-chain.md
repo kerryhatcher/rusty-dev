@@ -14,7 +14,8 @@ the review.
 
 [`cargo-deny`](https://embarkstudios.github.io/cargo-deny/) uses `deny.toml`
 to check dependency versions, advisories, licenses, and sources. This example
-uses `cargo-deny` 0.21 or later; the `patched` field needs 0.22.1.
+uses `cargo-deny` 0.22.1 or later. (`ignore-expiry` and `allow` need 0.21;
+the `patched` field needs 0.22.1.)
 
 ```toml
 # deny.toml
@@ -48,8 +49,9 @@ ignore = [
     # the advisory's publish date, not from the day you add the ignore, so an
     # old advisory is already expired when you add it.
     # { id = "RUSTSEC-YYYY-NNNN", reason = "Not reachable; upstream fix tracked in #123", expiry = "2027-02-28" },
-    # `allow` (added in 0.21) limits which crates may depend on the affected crate,
-    # so new dependencies cannot increase the number of affected edges.
+    # `allow` (added in 0.21) restricts which crates may directly depend on the
+    # affected crate. A new version of an allowed dependent still matches, so
+    # the number of affected edges can still grow.
     # { id = "RUSTSEC-YYYY-NNNN", reason = "Only the legacy import uses it", allow = ["some-crate@0.1"] },
 ]
 
@@ -82,9 +84,12 @@ deny = [
 # detection. cargo-deny cannot identify actively malicious code. Use `cargo-vet`
 # for actual code review.
 [bans.build]
+# The default; set explicitly for clarity.
 executables = "deny"
-# Only the listed crates may have a build script; an empty list permits none.
-# Without this field, all crates may have build scripts.
+# Only the listed crates outside the workspace may have a build script;
+# an empty list permits none. Workspace members are exempt by default
+# (`include-workspace` is false). Without this field, all crates may have
+# build scripts.
 allow-build-scripts = [
     { name = "libc" },
 ]
@@ -111,7 +116,7 @@ bitbucket = []
 |---------|---------|--------------------------------------|
 | `[advisories]` | `cargo deny check advisories` | RustSec CVEs, unsound crates, yanked versions, crates with no maintainer, expired exceptions, and ignored advisories with a semver-compatible fix |
 | `[licenses]` | `cargo deny check licenses` | SPDX licenses outside the permitted list, such as copyleft licenses |
-| `[bans]` | `cargo deny check bans` | Wildcard dependencies, duplicate versions, prohibited C wrappers (such as `openssl-sys`), and crates that `std` replaces |
+| `[bans]` | `cargo deny check bans` | Wildcard dependencies, duplicate versions, prohibited C wrappers (such as `openssl-sys`), build scripts and executables in unlisted crates, and crates that `std` replaces |
 | `[sources]` | `cargo deny check sources` | Git repositories or registries that the policy does not permit |
 
 ## `cargo-vet` audits
@@ -211,8 +216,9 @@ Both `cargo deny check advisories` and `cargo audit` use RustSec for
   newer version is available.
 - Crates.io keeps a yanked version available for current lockfiles. New
   dependency selections usually exclude it. Block yanked versions in CI.
-- `cargo audit bin` checks binaries that you compile with `cargo-auditable`.
-  The check can operate without the source or the lockfile.
+- `cargo audit bin` checks binaries that you compile with `cargo-auditable`;
+  for other binaries, it can give partial results. The check can operate
+  without the source or the lockfile.
 
 ## Supply chain checks in CI
 
