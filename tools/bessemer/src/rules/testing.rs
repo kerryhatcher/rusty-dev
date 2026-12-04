@@ -44,29 +44,81 @@ fn justfile(p: &Project) -> String {
         .unwrap_or_default()
 }
 
+fn active_command(text: &str, command: &str) -> bool {
+    text.lines()
+        .any(|line| line.split('#').next().unwrap_or_default().contains(command))
+}
+
+fn workflow_command(value: &serde_yaml_ng::Value, command: &str) -> bool {
+    match value {
+        serde_yaml_ng::Value::Mapping(map) => map.iter().any(|(key, value)| {
+            if key.as_str() == Some("run") {
+                value
+                    .as_str()
+                    .is_some_and(|run| active_command(run, command))
+            } else {
+                workflow_command(value, command)
+            }
+        }),
+        serde_yaml_ng::Value::Sequence(values) => {
+            values.iter().any(|v| workflow_command(v, command))
+        }
+        _ => false,
+    }
+}
+
 fn coverage(p: &Project) -> Outcome {
     check(
-        justfile(p).contains("cargo llvm-cov") || p.workflow_text().contains("cargo llvm-cov"),
+        active_command(&justfile(p), "cargo llvm-cov")
+            || p.workflows
+                .iter()
+                .any(|w| workflow_command(&w.doc, "cargo llvm-cov")),
         "cargo-llvm-cov is not used",
         "Run `cargo llvm-cov nextest --locked` in CI.",
     )
 }
 
 fn property_tests(p: &Project) -> Outcome {
-    let found = p.all_manifests().iter().any(|(_, m)| {
-        m.get("dev-dependencies")
-            .and_then(toml::Value::as_table)
-            .is_some_and(|d| d.contains_key("proptest"))
-            || m.get("target")
+    let (workspace, members) = p.property_workspace();
+    let workspace_deps = workspace
+        .as_ref()
+        .and_then(|w| w.get("workspace"))
+        .and_then(|w| w.get("dependencies"))
+        .and_then(toml::Value::as_table);
+    let has_proptest = |deps: &toml::Table| {
+        deps.iter().any(|(alias, value)| {
+            let inherited = value.get("workspace").and_then(toml::Value::as_bool) == Some(true);
+            let effective = if inherited {
+                workspace_deps.and_then(|d| d.get(alias))
+            } else {
+                Some(value)
+            };
+            effective.is_some_and(|v| {
+                v.get("package")
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or(alias)
+                    == "proptest"
+            })
+        })
+    };
+    let found = p
+        .manifest
+        .iter()
+        .chain(members.iter().map(|m| &m.manifest))
+        .any(|m| {
+            m.get("dev-dependencies")
                 .and_then(toml::Value::as_table)
-                .is_some_and(|targets| {
-                    targets.values().any(|t| {
-                        t.get("dev-dependencies")
-                            .and_then(toml::Value::as_table)
-                            .is_some_and(|d| d.contains_key("proptest"))
+                .is_some_and(&has_proptest)
+                || m.get("target")
+                    .and_then(toml::Value::as_table)
+                    .is_some_and(|targets| {
+                        targets.values().any(|t| {
+                            t.get("dev-dependencies")
+                                .and_then(toml::Value::as_table)
+                                .is_some_and(&has_proptest)
+                        })
                     })
-                })
-    });
+        });
     check(
         found,
         "proptest is not a dev-dependency",
@@ -76,10 +128,13 @@ fn property_tests(p: &Project) -> Outcome {
 
 fn mutation(p: &Project) -> Outcome {
     let scheduled = p.workflows.iter().any(|w| {
-        super::ci::triggers(w).iter().any(|t| t == "schedule") && w.text.contains("cargo mutants")
+        super::ci::triggers(w).iter().any(|t| t == "schedule")
+            && workflow_command(&w.doc, "cargo mutants")
     });
     check(
-        p.exists(".cargo/mutants.toml") || justfile(p).contains("cargo mutants") || scheduled,
+        p.exists(".cargo/mutants.toml")
+            || active_command(&justfile(p), "cargo mutants")
+            || scheduled,
         "cargo-mutants is not configured",
         "Run `cargo mutants` in a justfile or scheduled workflow, or add `.cargo/mutants.toml`.",
     )
@@ -214,7 +269,7 @@ mod tests {
                 mutation,
                 &[(
                     ".github/workflows/a.yml",
-                    "on: [schedule]\njobs:\n  test:\n    steps:\n      - run: cargo mutants\n",
+                    "on:\n  schedule:\n    - cron: '0 0 * * 1'\njobs:\n  test:\n    steps:\n      - run: cargo mutants\n",
                 )],
                 &[(".github/workflows/a.yml", "on: [push]\nrun: cargo mutants")],
             ),
@@ -281,6 +336,61 @@ mod tests {
         ]);
         let member = Project::load(&d.path().join("a"), None).unwrap();
         assert!(passes(&property_tests(&member)));
+    }
+
+    #[test]
+    fn renamed_property_dependencies_resolve_in_workspace_and_members() {
+        for (workspace_dep, member_dep, expected) in [
+            (
+                "prop = { package = \"proptest\", version = \"1\" }",
+                "prop.workspace = true",
+                true,
+            ),
+            (
+                "proptest = { package = \"tempfile\", version = \"3\" }",
+                "proptest.workspace = true",
+                false,
+            ),
+            (
+                "",
+                "prop = { package = \"proptest\", version = \"1\" }",
+                true,
+            ),
+            (
+                "",
+                "proptest = { package = \"tempfile\", version = \"3\" }",
+                false,
+            ),
+        ] {
+            let root = format!(
+                "[workspace]\nmembers = [\"a\"]\n[workspace.dependencies]\n{workspace_dep}\n"
+            );
+            let member = format!(
+                "[package]\nname = \"a\"\n[target.'cfg(unix)'.dev-dependencies]\n{member_dep}\n"
+            );
+            let (d, p) = project(&[("Cargo.toml", &root), ("a/Cargo.toml", &member)]);
+            assert_eq!(passes(&property_tests(&p)), expected);
+            let p = Project::load(&d.path().join("a"), None).unwrap();
+            assert_eq!(passes(&property_tests(&p)), expected);
+        }
+    }
+
+    #[test]
+    fn disabled_commands_do_not_pass_testing_controls() {
+        for files in [
+            vec![(
+                "justfile",
+                "test:\n  # cargo llvm-cov nextest\n  # cargo mutants\n  cargo test # cargo llvm-cov cargo mutants\n",
+            )],
+            vec![(
+                ".github/workflows/a.yml",
+                "on:\n  schedule:\n    - cron: '0 0 * * 1'\njobs:\n  test:\n    steps:\n      # - run: cargo llvm-cov\n      # - run: cargo mutants\n      - run: |\n          # cargo llvm-cov\n          # cargo mutants\n          cargo test\n",
+            )],
+        ] {
+            let (_d, p) = project(&files);
+            assert!(!passes(&coverage(&p)));
+            assert!(!passes(&mutation(&p)));
+        }
     }
 
     #[test]

@@ -109,7 +109,7 @@ impl Project {
         let manifest = read_toml(root, "Cargo.toml", &mut errors);
         let members = manifest
             .as_ref()
-            .map(|m| load_project_members(root, m, &mut errors))
+            .map(|m| load_members(root, m, &mut errors))
             .unwrap_or_default();
         let toolchain = read_toml(root, "rust-toolchain.toml", &mut errors);
         let cargo_config = read_toml(root, ".cargo/config.toml", &mut errors);
@@ -245,6 +245,14 @@ impl Project {
             out.push((member.dir.join("Cargo.toml"), &member.manifest));
         }
         out
+    }
+
+    pub(crate) fn property_workspace(&self) -> (Option<toml::Table>, Vec<Member>) {
+        match &self.manifest {
+            Some(m) if m.contains_key("workspace") => (Some(m.clone()), self.members.clone()),
+            Some(m) => load_project_members(&self.root, m, &mut Vec::new()),
+            None => (None, Vec::new()),
+        }
     }
 
     /// Text of every workflow, joined. Useful for keyword checks.
@@ -596,10 +604,7 @@ fn load_project_members(
     root: &Path,
     manifest: &toml::Table,
     errors: &mut Vec<(PathBuf, String)>,
-) -> Vec<Member> {
-    if manifest.contains_key("workspace") {
-        return load_members(root, manifest, errors);
-    }
+) -> (Option<toml::Table>, Vec<Member>) {
     let absolute = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let explicit = manifest
         .get("package")
@@ -658,7 +663,7 @@ fn load_project_members(
         if ws.contains_key("package") {
             members.push(Member {
                 dir: PathBuf::new(),
-                manifest: ws,
+                manifest: ws.clone(),
             });
         }
         errors.extend(
@@ -672,9 +677,9 @@ fn load_project_members(
         for member in &mut members {
             member.dir = prefix.join(&member.dir);
         }
-        return members;
+        return (Some(ws), members);
     }
-    Vec::new()
+    (None, Vec::new())
 }
 
 fn load_members(
