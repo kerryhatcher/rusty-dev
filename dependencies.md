@@ -96,9 +96,12 @@ global-min-publish-age = "7 days"
 
 `cargo install` ignores the minimum age. Pin the version of each tool that you
 install, for example `cargo install --locked tool@x.y.z`. `--locked` uses the
-`Cargo.lock` in the published package when the package has one. It does not
-change dependency resolution, so the dependencies of the tool can still be
-newer than the age.
+`Cargo.lock` in the published package when the package has one. If the
+package has no lockfile, `--locked` only prints a warning and Cargo resolves
+the dependencies normally. Pinning `tool@x.y.z` fixes only the tool, not its
+dependencies, so they can be newer than the age. Check that the package
+contains a lockfile, check the dependency ages, or install from a lockfile
+that you control.
 
 Versions that are already in `Cargo.lock` are kept, so the minimum age filters
 only new selections. A plain `cargo update` can still downgrade or fail on a
