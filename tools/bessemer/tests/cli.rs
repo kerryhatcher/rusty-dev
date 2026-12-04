@@ -591,6 +591,52 @@ fn nested_crate_discovers_repository_tool_configs() {
 }
 
 #[test]
+fn workspace_member_uses_workspace_target_for_gitignore() {
+    let d = project_dir();
+    let root = d.path();
+    let project = root.join("crates/demo");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(
+        project.join("Cargo.toml"),
+        "[package]\nname='demo'\nversion='0.1.0'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers=['crates/*']\n",
+    )
+    .unwrap();
+    let finding = || {
+        let output = cmd()
+            .arg(&project)
+            .args(["--format", "json", "--fail-on", "never"])
+            .assert()
+            .success();
+        let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+        value["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "local-dev/gitignore-target")
+            .unwrap()
+            .clone()
+    };
+    fs::write(root.join(".gitignore"), "/target\n").unwrap();
+    assert_eq!(finding()["status"], "pass");
+    fs::write(root.join(".gitignore"), "/crates/demo/target/\n").unwrap();
+    assert_eq!(finding()["status"], "fail");
+    fs::write(project.join(".gitignore"), "/target\n").unwrap();
+    assert_eq!(finding()["status"], "fail");
+    fs::remove_file(project.join(".gitignore")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers=['crates/*']\nexclude=['crates/demo']\n",
+    )
+    .unwrap();
+    assert_eq!(finding()["status"], "pass");
+}
+
+#[test]
 fn nested_workflow_errors_do_not_rewrite_member_manifest_errors() {
     let d = project_dir();
     let root = d.path();

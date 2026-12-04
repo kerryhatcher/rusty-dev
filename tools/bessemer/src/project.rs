@@ -181,22 +181,49 @@ impl Project {
         None
     }
 
-    /// The project directory relative to the repository root, with `/` separators; empty at the root.
-    pub(crate) fn dir_in_repo(&self) -> String {
-        let absolute = fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
-        absolute
-            .strip_prefix(repository_root(&self.root))
-            .map(|p| {
-                p.components()
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .join("/")
-            })
-            .unwrap_or_default()
-    }
-
     pub(crate) fn repo_root(&self) -> PathBuf {
         repository_root(&self.root)
+    }
+
+    /// Cargo's default target directory for the checked manifest.
+    pub(crate) fn default_target_dir(&self) -> PathBuf {
+        let root = fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
+        if self
+            .manifest
+            .as_ref()
+            .is_some_and(|m| m.contains_key("workspace"))
+        {
+            return root.join("target");
+        }
+        for ancestor in root.ancestors().skip(1) {
+            let Some(manifest) = read_bounded(&ancestor.join("Cargo.toml"))
+                .ok()
+                .and_then(|s| s.parse::<toml::Table>().ok())
+            else {
+                continue;
+            };
+            let Some(workspace) = manifest.get("workspace") else {
+                continue;
+            };
+            let relative = root.strip_prefix(ancestor).unwrap_or(&root);
+            let matches = |key: &str| {
+                workspace
+                    .get(key)
+                    .and_then(toml::Value::as_array)
+                    .is_some_and(|entries| {
+                        entries.iter().filter_map(toml::Value::as_str).any(|entry| {
+                            expand_member(ancestor, entry, &mut Vec::new())
+                                .iter()
+                                .any(|dir| normalize_relative(dir).as_deref() == Some(relative))
+                        })
+                    })
+            };
+            if matches("members") && !matches("exclude") {
+                return ancestor.join("target");
+            }
+            break;
+        }
+        root.join("target")
     }
 
     pub(crate) fn workflow_dir(&self) -> PathBuf {

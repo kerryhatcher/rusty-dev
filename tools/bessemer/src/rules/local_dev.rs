@@ -79,12 +79,16 @@ fn gitignore_target(p: &Project) -> Outcome {
         }
     };
     // Anchored patterns are relative to the .gitignore that holds them.
-    let dir = if path.starts_with("..") {
-        p.dir_in_repo()
+    let ignore_root = if path.starts_with("..") {
+        p.repo_root()
     } else {
-        String::new()
+        std::fs::canonicalize(&p.root).unwrap_or_else(|_| p.root.clone())
     };
-    if ignores_target(&text, &dir) {
+    let target = p.default_target_dir();
+    let dir = target
+        .parent()
+        .and_then(|parent| parent.strip_prefix(ignore_root).ok());
+    if dir.is_some_and(|dir| ignores_target(&text, &dir.to_string_lossy().replace('\\', "/"))) {
         Outcome::Pass
     } else {
         Outcome::fail_at(".gitignore does not ignore target", fix, path, None)
