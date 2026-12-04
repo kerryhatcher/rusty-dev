@@ -383,6 +383,28 @@ mod tests {
     const PKG: &str = "[package]\nname = \"x\"\nversion = \"0.1.0\"\n";
 
     #[test]
+    fn member_scan_ignores_siblings_for_type_and_cargo_rules() {
+        let (d, _) = project(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"cli\", \"web\"]\n[workspace.package]\nedition = \"2024\"\nrust-version = \"1.85\"\n",
+            ),
+            (
+                "cli/Cargo.toml",
+                "[package]\nname = \"cli\"\nedition = \"2024\"\nrust-version = \"1.85\"\n[dependencies]\nclap = \"4\"\n",
+            ),
+            (
+                "web/Cargo.toml",
+                "[package]\nname = \"web\"\nedition.workspace = true\nrust-version.workspace = true\n[dependencies]\naxum = \"0.8\"\n",
+            ),
+        ]);
+        let p = Project::load(&d.path().join("cli"), None).unwrap();
+        assert_eq!(p.project_type, crate::rule::ProjectType::CliTui);
+        assert!(passes(&edition_2024(&p)));
+        assert!(passes(&rust_version(&p)));
+    }
+
+    #[test]
     fn edition_passes_and_fails() {
         let (_d, p) = project(&[("Cargo.toml", "[package]\nname=\"x\"\nedition = \"2024\"\n")]);
         assert!(passes(&edition_2024(&p)));
