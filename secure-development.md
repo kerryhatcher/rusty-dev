@@ -17,7 +17,9 @@ Edition 2024 Rust projects.
 - Limit operating system privileges, public APIs, enabled features,
   dependencies, and data retention. For filesystem isolation, use a
   capability API such as [`cap-std`](https://docs.rs/cap-std) when possible.
-  Its `Dir` handles use facilities such as `openat2` or `O_RESOLVE_BENEATH`.
+  On Linux, its `Dir` handles use `openat2` with `RESOLVE_BENEATH`, with a
+  fallback when the kernel does not provide `openat2`. On FreeBSD, they use
+  the `O_RESOLVE_BENEATH` flag.
   A capability API can prevent path traversal and races during symlink resolution
   without manual checks of path strings.
 - Confine the process with operating system controls. On Linux, apply

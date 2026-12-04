@@ -142,7 +142,9 @@ proptest! {
   a test suite with high line coverage.
 - [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov) measures code coverage.
   Use `cargo llvm-cov nextest` to find error paths and edge cases that the
-  tests do not execute.
+  tests do not execute. `cargo llvm-cov nextest` does not run doctests, so its
+  report leaves them out. The `--doctests` flag includes them, but
+  `cargo-llvm-cov` marks that flag as unstable.
 - If the crate contains `unsafe` blocks, use `cargo +nightly miri test` in CI.
   Miri can identify aliasing violations, uninitialized reads, and incorrect
   pointer provenance. For critical invariants, you can use bounded model checking

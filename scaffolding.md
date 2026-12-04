@@ -14,7 +14,6 @@ rust-version = "1.96"
 description = "A short, clear description of what this crate does"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/you/my-crate"
-readme = "README.md"
 keywords = ["cli", "tool", "productivity"]
 categories = ["command-line-utilities"]
 exclude = ["docs/", "assets/", ".github/", "justfile"]
@@ -184,11 +183,12 @@ Declare the dependencies in `Cargo.toml`.
 serde = { version = "1", features = ["derive"] }
 
 # Disable default features if only some of the features are necessary.
-toml = { version = "0.8", default-features = false, features = ["parse"] }
+# toml 1.x needs "std" and "serde" with "parse" for toml::from_str.
+toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
 
-# The rust_backend feature uses miniz_oxide in place of libz-sys.
-# It removes the need for a C toolchain and an unsafe FFI call to libz-sys.
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# The default backend is the pure-Rust rust_backend (miniz_oxide). It needs no
+# C toolchain and no FFI call to libz-sys, so the defaults are enough.
+flate2 = "1"
 ```
 
 ### Dependency rules
