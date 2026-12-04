@@ -1,4 +1,4 @@
-# Dependabot version updates, following docs/guides/dependencies.md.
+# Dependabot version updates, following dependencies.md.
 # Groups keep minor/patch updates in one pull request; cooldown delays
 # freshly published releases so reviewers have time to catch malicious ones.
 version: 2
