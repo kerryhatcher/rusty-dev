@@ -1,0 +1,7 @@
+name: CI
+on: [pull_request]
+jobs:
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo test --locked

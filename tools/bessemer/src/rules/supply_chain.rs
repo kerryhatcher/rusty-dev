@@ -1,6 +1,6 @@
 //! Rules for dependency and supply-chain controls.
 
-use super::{any_file, check, get};
+use super::{check, get, repo_any_file};
 use crate::project::Project;
 use crate::rule::{FnRule, Outcome, Tier};
 
@@ -38,11 +38,17 @@ pub fn rules() -> Vec<FnRule> {
 
 fn deny_toml(p: &Project) -> Outcome {
     let fix = "Create deny.toml with [advisories], [licenses], [bans], and [sources].";
-    let Some(text) = p.read("deny.toml") else {
+    let Some((path, text)) = p.repo_read_first(&["deny.toml"]) else {
         return Outcome::fail_at("deny.toml is missing", fix, "deny.toml", None);
     };
+    let text = match text {
+        Ok(text) => text,
+        Err(e) => {
+            return Outcome::fail_at(format!("deny.toml cannot be read: {e}"), fix, path, None);
+        }
+    };
     let Ok(t) = text.parse::<toml::Table>() else {
-        return Outcome::fail_at("deny.toml is not valid TOML", fix, "deny.toml", None);
+        return Outcome::fail_at("deny.toml is not valid TOML", fix, path, None);
     };
     let missing: Vec<&str> = ["advisories", "licenses", "bans", "sources"]
         .into_iter()
@@ -54,7 +60,7 @@ fn deny_toml(p: &Project) -> Outcome {
         Outcome::fail_at(
             format!("deny.toml is missing sections: {}", missing.join(", ")),
             fix,
-            "deny.toml",
+            path,
             None,
         )
     }
@@ -92,9 +98,7 @@ fn min_publish_age(p: &Project) -> Outcome {
 }
 
 fn dependabot(p: &Project) -> Outcome {
-    let text = p
-        .read(".github/dependabot.yml")
-        .or_else(|| p.read(".github/dependabot.yaml"));
+    let text = p.repo_read_first(&[".github/dependabot.yml", ".github/dependabot.yaml"]);
     match text {
         None => Outcome::fail_at(
             "Dependabot configuration is missing",
@@ -102,11 +106,17 @@ fn dependabot(p: &Project) -> Outcome {
             ".github/dependabot.yml",
             None,
         ),
-        Some(t) if t.contains("cooldown") => Outcome::Pass,
-        Some(_) => Outcome::fail_at(
+        Some((_, Ok(t))) if t.contains("cooldown") => Outcome::Pass,
+        Some((path, Err(e))) => Outcome::fail_at(
+            format!("Dependabot configuration cannot be read: {e}"),
+            "Make the Dependabot configuration a readable UTF-8 file below 1 MB.",
+            path,
+            None,
+        ),
+        Some((path, Ok(_))) => Outcome::fail_at(
             "Dependabot configuration has no cooldown",
             "Add `cooldown` with `default-days: 7` to each update entry.",
-            ".github/dependabot.yml",
+            path,
             None,
         ),
     }
@@ -122,7 +132,7 @@ fn audit_in_ci(p: &Project) -> Outcome {
 }
 
 fn vet(p: &Project) -> Outcome {
-    any_file(
+    repo_any_file(
         p,
         &["supply-chain/config.toml"],
         "cargo-vet is not set up (supply-chain/config.toml is missing)",

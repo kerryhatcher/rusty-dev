@@ -60,7 +60,6 @@ Configure the `rustc` and Clippy lints in `Cargo.toml`.
 ```toml
 [lints.rust]
 unsafe_code = "forbid"
-unused_crate_dependencies = "warn"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -89,15 +88,55 @@ workspace = true
   lints can give false positives or change in a stable Rust release.
 - Select individual `restriction` lints for your policy. Examples include
   `dbg_macro`, `todo`, and `undocumented_unsafe_blocks`.
-- Set `unused_crate_dependencies = "warn"` to identify dependencies that
-  your code does not import. Cargo 1.100 also gives diagnostics for unused
-  dependencies.
 
 Use `-D warnings` in CI. With this flag, a Clippy warning causes the check to fail.
 
 ```bash
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
+
+### Unused dependencies
+
+Do not set `unused_crate_dependencies = "warn"`. `rustc` sets this lint to
+allow by default. A package can contain more than one crate. If a dependency
+is used only by the binary, the library target reports it as unused. The same
+false positive occurs for a dependency that only `tests/cli.rs` uses. With
+`--all-targets` and `-D warnings`, the check then fails.
+
+Use the Cargo lint `cargo::unused_dependencies` instead. Cargo 1.100 adds this
+lint. It is a warning by default. Configure it in `[lints.cargo]`:
+
+```toml
+[lints.cargo]
+unused_dependencies = "deny"
+```
+
+- `-D warnings` does not change the level of a Cargo lint. Set the level in
+  `[lints.cargo]`. The `"warn"` level does not fail the check. At the `"deny"`
+  level, an unused dependency also fails a local `cargo build`.
+- Cargo examines only the dependency tables that the built targets use.
+  `cargo check`, `cargo build`, and `cargo clippy` examine `[dependencies]` and
+  `[build-dependencies]`. `--all-targets` does not add `[dev-dependencies]`.
+  Cargo never examines that table, because no target selection includes every
+  target that uses it.
+- For `[dev-dependencies]`, use `cargo machete --with-metadata` to find an
+  unused entry. Refer to [Dependencies](dependencies.md#unused-dependencies).
+- In a workspace, set the lint in `[workspace.lints.cargo]` in the root
+  `Cargo.toml` and inherit it in each member with `[lints] workspace = true`:
+
+  ```toml
+  [workspace.lints.cargo]
+  unused_dependencies = "deny"
+  ```
+
+  A member that inherits the lint table cannot also set `[lints.cargo]`: Cargo
+  rejects the manifest with `cannot override 'workspace.lints' in 'lints'`.
+  A virtual workspace root cannot set `[lints.cargo]` either: Cargo rejects it
+  with `this virtual manifest specifies a 'lints' section, which is not allowed`.
+- Cargo before 1.100 reports the table as an unused manifest key
+  (`unused manifest key: lints.cargo`) and ignores it. Add `[lints.cargo]` only
+  if `rust-version` is `"1.100"` or later. An older Cargo gives a warning, not
+  an error.
 
 ### Lint exceptions with `#[expect]`
 
@@ -127,8 +166,10 @@ blocks. It also rejects these blocks in macro expansions.
 
 Some foreign function interfaces (FFIs) or low-level primitives make `unsafe` necessary.
 If `unsafe` is necessary in a reviewed module, set `unsafe_code = "deny"` in `[lints.rust]`.
-Use `#[allow(unsafe_code)]` only on that module. The compiler rejects
-this exception when the lint level is `"forbid"`. Keep the Edition 2024 warning
+Use `#[expect(unsafe_code, reason = "...")]` only on that module.
+`clippy::allow_attributes` rejects a bare `#[allow(unsafe_code)]` under
+`-D warnings`. The compiler rejects the exception when the lint level is
+`"forbid"` with error E0453. Keep the Edition 2024 warning
 `unsafe_op_in_unsafe_fn` active. Set `clippy::undocumented_unsafe_blocks = "deny"`
 to make a `// SAFETY:` comment mandatory for each `unsafe` block.
 
