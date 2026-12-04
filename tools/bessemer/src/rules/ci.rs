@@ -114,13 +114,14 @@ fn workflow_exists(p: &Project) -> Outcome {
     if has_trigger(p, "pull_request") {
         Outcome::Pass
     } else {
+        let dir = p.workflow_dir();
         Outcome::fail_at(
             "No workflow runs on pull_request",
             format!(
                 "Add {}/ci.yml that runs on `pull_request`.",
-                p.workflow_dir().display()
+                super::slash(&dir)
             ),
-            p.workflow_dir(),
+            dir,
             None,
         )
     }
@@ -342,10 +343,11 @@ fn keyword_rule(p: &Project, ok: bool, message: &str, fix: &str) -> Outcome {
     if ok {
         Outcome::Pass
     } else {
+        let dir = p.workflow_dir();
         Outcome::fail_at(
             message,
-            format!("{fix} See {}.", p.workflow_dir().display()),
-            p.workflow_dir(),
+            format!("{fix} See {}.", super::slash(&dir)),
+            dir,
             None,
         )
     }
