@@ -383,7 +383,7 @@ that could not be read are not listed here. Refer to
   page says June 3, 2015) is at
   [refspecs.linuxfoundation.org](https://refspecs.linuxfoundation.org/fhs.shtml).
   The [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/)
-  is at version 0.8 (8 May 2021). Follow both when your system targets Linux
+  is at version 0.8 (8 May 2021). Check both when your system targets Linux
   userland.
 - **FACE.** The [FACE Technical Standard](https://www.opengroup.org/face) is
   The Open Group's Future Airborne Capability Environment standard.
