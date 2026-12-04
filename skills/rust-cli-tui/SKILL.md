@@ -1,6 +1,6 @@
 ---
 name: rust-cli-tui
-description: Production Rust CLI and TUI application development with clap, ratatui, crossterm, and cargo-dist. Use when building Rust command-line tools, terminal user interfaces, argument parsers, shell completions, man pages, panic-safe terminal recovery, CLI integration/snapshot tests, or cross-platform binary releases.
+description: Production Rust CLI and TUI application development with clap, ratatui, crossterm, and dist (formerly cargo-dist). Use when building Rust command-line tools, terminal user interfaces, argument parsers, shell completions, man pages, panic-safe terminal recovery, CLI integration/snapshot tests, or cross-platform binary releases.
 license: MIT
 metadata:
   author: kerryhatcher
@@ -23,7 +23,9 @@ Prefer pure-Rust crates that run identically on Linux, macOS, and Windows:
 | TUI layout | `ratatui` | Immediate-mode terminal widgets and frame loop. |
 | Terminal backend | `crossterm` | Cross-platform raw mode, alternate screen, and keyboard/resize events. |
 | Diagnostics | `thiserror` / `miette` | Use `thiserror` for library errors and `miette` for rich user-facing diagnostics. |
-| ANSI styling | `anstyle` | Lightweight terminal colors without a heavy dependency tree. |
+| ANSI styling and color detection | `anstyle` + `anstream` | Define styles, then adapt them to each output stream and its terminal capabilities. |
+
+Use `ratatui::crossterm` for event types so they stay in sync with Ratatui's Crossterm version; a separate `crossterm` dependency can drift.
 
 ## Project Layout & Configuration Priority
 
@@ -59,7 +61,7 @@ Follow the Command Line Interface Guidelines (`clig.dev`):
 
 - Write primary data to `stdout`; write diagnostics, progress, and errors to `stderr`.
 - Provide `--json` (or another structured output mode) when scripts consume the output.
-- Respect `NO_COLOR`: disable ANSI colors whenever `NO_COLOR` is set and non-empty, or when `stdout` is not a terminal (`std::io::IsTerminal`).
+- Decide whether to emit color separately for `stdout` and `stderr`. Check each stream independently so piping `stdout` does not remove useful color from terminal diagnostics on `stderr`. Support `NO_COLOR`, `CLICOLOR_FORCE`, and a `--color=auto|always|never` option; `clap::ColorChoice` provides the flag's `Auto`, `Always`, and `Never` values. `anstyle` defines styles, while `anstream` and `anstyle-query` provide stream-aware color handling.
 - Return standard exit codes: `0` success, `1` runtime error, `2` CLI usage/argument error.
 - Never panic on malformed files, invalid UTF-8, or broken pipes; return a clear error message and non-zero exit code.
 
@@ -70,25 +72,35 @@ Structure TUIs with **Model-View-Update**:
 - **View**: Pure function drawing widgets onto a `ratatui::Frame` from the model.
 - **Update**: Event loop reading `crossterm::event::Event` values and mutating the model.
 
-Always restore the terminal on normal exit **and** on panic so raw mode never leaves the user's terminal broken. Use `ratatui::run` (initializes terminal, installs panic hook, restores on exit):
+Always restore the terminal on normal exit **and** on panic so raw mode never leaves the user's terminal broken. Install any other panic hook before initializing Ratatui. `ratatui::try_init` returns setup errors instead of panicking and installs a hook that restores the terminal; `ratatui::try_restore` lets the program handle cleanup errors:
 
 ```rust
-use ratatui::DefaultTerminal;
+use ratatui::{
+    DefaultTerminal,
+    crossterm::event::{self, Event, KeyCode, KeyEventKind},
+};
 use std::io;
 
 fn main() -> io::Result<()> {
-    ratatui::run(app)
+    // Install any other panic hooks before this call.
+    let mut terminal = ratatui::try_init()?;
+    let app_result = app(&mut terminal);
+    let restore_result = ratatui::try_restore();
+    app_result.and(restore_result)
 }
 
 fn app(terminal: &mut DefaultTerminal) -> io::Result<()> {
     loop {
-        terminal.draw(|frame| {
-            // Render widgets from Model here.
-        })?;
-        // Poll crossterm::event::poll and update Model; break on quit.
-        break;
+        terminal.draw(|frame| frame.render_widget("q to quit", frame.area()))?;
+        match event::read()? {
+            Event::Key(key)
+                if key.kind == KeyEventKind::Press && key.code == KeyCode::Char('q') =>
+            {
+                return Ok(());
+            }
+            _ => {}
+        }
     }
-    Ok(())
 }
 ```
 
@@ -104,12 +116,12 @@ fn app(terminal: &mut DefaultTerminal) -> io::Result<()> {
 
 - **CLI integration tests**: Use `assert_cmd`, `snapbox`, or `env!("CARGO_BIN_EXE_<name>")` in `tests/` to verify flags, exit codes, `stdout`, and `stderr`. Configure child `Command` env via `.env_clear()` / `.env()` rather than mutating process-wide env vars.
 - **Snapshots**: Use `insta` (`cargo insta review`) for `--help` output, JSON payloads, and rendered terminal frames.
-- **Headless TUI unit tests**: Render into `ratatui::backend::TestBackend` and assert on the in-memory buffer without a real TTY:
+- **Headless TUI unit tests**: Render into `ratatui::backend::TestBackend` and assert on the in-memory buffer without a real TTY. `TestBackend::assert_buffer_lines` provides a direct line assertion. Use `insta` snapshots of `terminal.backend()` for rendered screens:
 
 ```rust
 #[cfg(test)]
 mod tests {
-    use ratatui::{backend::TestBackend, Terminal};
+    use ratatui::{Terminal, backend::TestBackend};
 
     #[test]
     fn renders_title_bar() {
@@ -132,7 +144,7 @@ mod tests {
 
 ## Packaging and Distribution
 
-- Build precompiled archives for `x86_64` and `aarch64` on Linux, macOS, and Windows (e.g., via `dist` for GitHub Actions workflows, shell/PowerShell installers, and Homebrew formulas). Name them `{bin}-{target}.tar.gz` / `.zip` with full target triples so `cargo-binstall` finds them. Use musl for portable Linux binaries and `+crt-static` MSVC builds for Windows, including `aarch64-pc-windows-msvc`.
+- Build precompiled archives for `x86_64` and `aarch64` on Linux, macOS, and Windows (e.g., via `dist` (formerly `cargo-dist`) for GitHub Actions workflows, shell/PowerShell installers, and Homebrew formulas). Name them `{bin}-{target}.tar.gz` / `.zip` with full target triples so `cargo-binstall` finds them. Use musl for portable Linux binaries and `+crt-static` MSVC builds for Windows, including `aarch64-pc-windows-msvc`.
 - Bundle generated shell completions (`clap_complete`) and `man` pages (`clap_mangen`) inside release archives.
 - Configure `[package.metadata.binstall]` in `Cargo.toml` for `cargo-binstall` users.
 - Publish SHA-256 checksums, SLSA build provenance attestations, and an SBOM with every release.

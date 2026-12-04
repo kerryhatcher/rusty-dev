@@ -17,7 +17,9 @@ Select pure-Rust crates that operate on Linux, macOS, and Windows.
 | TUI layout | [`ratatui`](https://docs.rs/ratatui) | Render terminal widgets with an immediate-mode frame loop. |
 | Terminal backend | [`crossterm`](https://docs.rs/crossterm) | Control raw mode, the alternate screen, and keyboard events across operating systems. |
 | Diagnostics | [`miette`](https://docs.rs/miette) or [`thiserror`](https://docs.rs/thiserror) | Use `thiserror` for library errors and `miette` for rich user diagnostics. |
-| ANSI styles | [`anstyle`](https://docs.rs/anstyle) | Add terminal colors without a heavy dependency tree. |
+| ANSI styles and color detection | [`anstyle`](https://docs.rs/anstyle) + [`anstream`](https://docs.rs/anstream) | Define styles, then adapt them to each output stream and its terminal capabilities. |
+
+Use `ratatui::crossterm` for event types so they stay in sync with Ratatui's Crossterm version; a separate `crossterm` dependency can drift.
 
 Keep the core logic in `src/lib.rs` and keep only the entry point in `src/main.rs`.
 Refer to [Binary and library targets](scaffolding.md#binary-and-library-targets).
@@ -62,9 +64,12 @@ human users can both use the tool reliably.
 - Write primary data to `stdout`. Write diagnostics, progress messages, and errors
   to `stderr`.
 - Add a `--json` flag or structured output mode when scripts consume the output.
-- Respect the [`NO_COLOR`](https://no-color.org/) environment variable. Disable
-  ANSI color codes when `NO_COLOR` is set and not empty, or when `stdout` is not
-  a terminal (`std::io::IsTerminal`).
+- Decide whether to emit color separately for `stdout` and `stderr`. Check each
+  stream independently so piping `stdout` does not remove useful color from
+  terminal diagnostics on `stderr`. Support `NO_COLOR`, `CLICOLOR_FORCE`, and a
+  `--color=auto|always|never` option; `clap::ColorChoice` provides the flag's
+  `Auto`, `Always`, and `Never` values. `anstyle` defines styles, while
+  `anstream` and `anstyle-query` provide stream-aware color handling.
 - Return standard exit codes: `0` for success, `1` for runtime errors, and `2` for
   command-line usage errors.
 - Do not panic on malformed files, invalid UTF-8, or broken pipes. Return a clear
@@ -84,26 +89,37 @@ structure:
 If a TUI stops or panics while raw mode is active, the user terminal can stay in
 an unusable state. Always restore the terminal on normal exit and on panic.
 
-`ratatui::run` initializes the terminal, installs a panic hook that restores the
-terminal, and cleans up on exit.
+Install any other panic hook before initializing Ratatui. `ratatui::try_init`
+returns setup errors instead of panicking and installs a hook that restores the
+terminal; `ratatui::try_restore` lets the program handle cleanup errors.
 
 ```rust
-use ratatui::DefaultTerminal;
+use ratatui::{
+    DefaultTerminal,
+    crossterm::event::{self, Event, KeyCode, KeyEventKind},
+};
 use std::io;
 
 fn main() -> io::Result<()> {
-    ratatui::run(app)
+    // Install any other panic hooks before this call.
+    let mut terminal = ratatui::try_init()?;
+    let app_result = app(&mut terminal);
+    let restore_result = ratatui::try_restore();
+    app_result.and(restore_result)
 }
 
 fn app(terminal: &mut DefaultTerminal) -> io::Result<()> {
     loop {
-        terminal.draw(|frame| {
-            // Render widgets here.
-        })?;
-        // Read events with crossterm::event::poll and break on quit.
-        break;
+        terminal.draw(|frame| frame.render_widget("q to quit", frame.area()))?;
+        match event::read()? {
+            Event::Key(key)
+                if key.kind == KeyEventKind::Press && key.code == KeyCode::Char('q') =>
+            {
+                return Ok(());
+            }
+            _ => {}
+        }
     }
-    Ok(())
 }
 ```
 
@@ -115,7 +131,10 @@ channel so the interface stays responsive.
 
 - Do not pass secrets such as API tokens as command-line arguments. Other local
   users can inspect command-line arguments in the process table. Read secrets from
-  environment variables, files with restricted permissions, or `stdin`.
+  files with restricted permissions or `stdin`; the same user can often read
+  environment variables through `/proc/<pid>/environ`, and child processes inherit
+  them. Clear secret variables before spawning children. Prefer files or `stdin`
+  for long-lived secrets.
 - Validate file paths before you write or extract archives to prevent path
   traversal.
 - Do not pass untrusted input to a shell command. Use `std::process::Command` with
@@ -133,12 +152,13 @@ and input validation rules.
   and rendered terminal frames.
 - Use [`ratatui::backend::TestBackend`](https://docs.rs/ratatui/latest/ratatui/backend/struct.TestBackend.html)
   to render TUI screens into an in-memory buffer during unit tests. Assert on the
-  buffer text without a real terminal.
+  buffer text without a real terminal. `TestBackend::assert_buffer_lines` provides
+  a direct line assertion, and `insta` can snapshot `terminal.backend()`.
 
 ```rust
 #[cfg(test)]
 mod tests {
-    use ratatui::{backend::TestBackend, Terminal};
+    use ratatui::{Terminal, backend::TestBackend};
 
     #[test]
     fn renders_title_bar() {
@@ -160,7 +180,7 @@ mod tests {
 ## Packaging and distribution
 
 - Build precompiled archives for `x86_64` and `aarch64` targets on Linux, macOS,
-  and Windows. Tools such as [`dist`](https://axodotdev.github.io/cargo-dist/)
+  and Windows. [`dist` (formerly `cargo-dist`)](https://axodotdev.github.io/cargo-dist/)
   generate GitHub Actions workflows, shell installers, PowerShell installers, and
   Homebrew formulas.
 - Include generated shell completions and `man` pages in each release archive.
