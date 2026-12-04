@@ -63,7 +63,7 @@ pub struct Member {
 /// A GitHub Actions workflow file.
 #[derive(Debug, Clone)]
 pub struct Workflow {
-    /// Path relative to the project root.
+    /// Path relative to the project root, including `..` for repository-level workflows.
     pub path: PathBuf,
     /// Parsed YAML.
     pub doc: serde_yaml_ng::Value,
@@ -112,7 +112,21 @@ impl Project {
             .unwrap_or_default();
         let toolchain = read_toml(root, "rust-toolchain.toml", &mut errors);
         let cargo_config = read_toml(root, ".cargo/config.toml", &mut errors);
-        let workflows = load_workflows(root, &mut errors);
+        let repo_root = repository_root(root);
+        let workflows = load_workflows(&repo_root, &mut errors);
+        let prefix = relative_repo_prefix(root, &repo_root);
+        let workflows = workflows
+            .into_iter()
+            .map(|mut w| {
+                w.path = prefix.join(w.path);
+                w
+            })
+            .collect();
+        for (path, _) in &mut errors {
+            if path.starts_with(".github/workflows") {
+                *path = prefix.join(&*path);
+            }
+        }
         let project_type =
             type_override.unwrap_or_else(|| detect_type(manifest.as_ref(), &members));
         Ok(Project {
@@ -139,6 +153,23 @@ impl Project {
         read_small_text(&self.root.join(rel))
     }
 
+    /// True when a repository-level file exists in the project or repository root.
+    #[must_use]
+    pub fn repo_exists(&self, rel: &str) -> bool {
+        self.exists(rel) || repository_root(&self.root).join(rel).exists()
+    }
+
+    /// Read a repository-level file, preferring a project-local copy.
+    #[must_use]
+    pub fn repo_read(&self, rel: &str) -> Option<String> {
+        self.read(rel)
+            .or_else(|| read_small_text(&repository_root(&self.root).join(rel)))
+    }
+
+    pub(crate) fn repo_root(&self) -> PathBuf {
+        repository_root(&self.root)
+    }
+
     /// The root manifest and every member manifest, with their relative paths.
     #[must_use]
     pub fn all_manifests(&self) -> Vec<(PathBuf, &toml::Table)> {
@@ -161,6 +192,23 @@ impl Project {
             .collect::<Vec<_>>()
             .join("\n")
     }
+}
+
+fn repository_root(root: &Path) -> PathBuf {
+    let absolute = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    absolute
+        .ancestors()
+        .find(|p| p.join(".git").exists())
+        .unwrap_or(&absolute)
+        .to_path_buf()
+}
+
+fn relative_repo_prefix(root: &Path, repo: &Path) -> PathBuf {
+    let absolute = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    absolute.strip_prefix(repo).map_or_else(
+        |_| PathBuf::new(),
+        |p| p.components().map(|_| "..").collect(),
+    )
 }
 
 fn read_toml(root: &Path, rel: &str, errors: &mut Vec<(PathBuf, String)>) -> Option<toml::Table> {

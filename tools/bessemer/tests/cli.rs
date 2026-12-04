@@ -29,8 +29,22 @@ fn stderr(a: &assert_cmd::assert::Assert) -> String {
 
 #[test]
 fn passes_on_good_fixture_at_level_3() {
+    fn copy_dir(src: &std::path::Path, dst: &std::path::Path) {
+        fs::create_dir_all(dst).unwrap();
+        for entry in fs::read_dir(src).unwrap() {
+            let entry = entry.unwrap();
+            let target = dst.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_dir(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let dir = TempDir::new().unwrap();
+    copy_dir(&fixture("good-l3"), dir.path());
     let a = cmd()
-        .arg(fixture("good-l3"))
+        .arg(dir.path())
         .args(["--target-level", "3", "--format", "json"])
         .assert();
     let out = stdout(&a);
@@ -408,4 +422,49 @@ fn closed_stdout_pipe_does_not_stop_output_files() {
             .unwrap()
             .starts_with("# bessemer report")
     );
+}
+
+#[test]
+fn nested_crate_discovers_repository_files() {
+    let d = TempDir::new().unwrap();
+    let source = fixture("nested-repo");
+    for file in [
+        "Cargo.toml",
+        "crates/demo/Cargo.toml",
+        ".github/workflows/ci.yml",
+        ".github/dependabot.yml",
+        ".github/CODEOWNERS",
+        "LICENSE",
+    ] {
+        let dest = d.path().join(file);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::copy(source.join(file), dest).unwrap();
+    }
+    fs::write(d.path().join(".git"), "gitdir: /example\n").unwrap();
+    let p = bessemer::project::Project::load(&d.path().join("crates/demo"), None).unwrap();
+    assert_eq!(
+        p.workflows[0].path,
+        PathBuf::from("../../.github/workflows/ci.yml")
+    );
+    let a = cmd()
+        .arg(d.path().join("crates/demo"))
+        .args(["--format", "json", "--fail-on", "never"])
+        .assert()
+        .success();
+    let v: serde_json::Value = serde_json::from_str(&stdout(&a)).unwrap();
+    for id in [
+        "ci/workflow-exists",
+        "ci/msrv-job",
+        "supply-chain/dependabot",
+        "governance/codeowners",
+        "governance/license-present",
+    ] {
+        let finding = v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == id)
+            .unwrap();
+        assert_eq!(finding["status"], "pass", "{finding}");
+    }
 }

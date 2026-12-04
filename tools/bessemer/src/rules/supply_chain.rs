@@ -93,8 +93,8 @@ fn min_publish_age(p: &Project) -> Outcome {
 
 fn dependabot(p: &Project) -> Outcome {
     let text = p
-        .read(".github/dependabot.yml")
-        .or_else(|| p.read(".github/dependabot.yaml"));
+        .repo_read(".github/dependabot.yml")
+        .or_else(|| p.repo_read(".github/dependabot.yaml"));
     match text {
         None => Outcome::fail_at(
             "Dependabot configuration is missing",

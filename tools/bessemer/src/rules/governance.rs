@@ -1,6 +1,5 @@
 //! Rules for governance files.
 
-use super::any_file;
 use crate::project::Project;
 use crate::rule::{FnRule, Outcome, Tier};
 
@@ -36,7 +35,7 @@ pub fn rules() -> Vec<FnRule> {
 }
 
 fn security_policy(p: &Project) -> Outcome {
-    any_file(
+    repo_file(
         p,
         &["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md"],
         "SECURITY.md is missing",
@@ -45,10 +44,12 @@ fn security_policy(p: &Project) -> Outcome {
 }
 
 fn license_present(p: &Project) -> Outcome {
-    let found = std::fs::read_dir(&p.root).is_ok_and(|rd| {
-        rd.filter_map(Result::ok).any(|e| {
-            let n = e.file_name().to_string_lossy().to_uppercase();
-            n.starts_with("LICENSE") || n.starts_with("LICENCE") || n.starts_with("COPYING")
+    let found = [&p.root, &p.repo_root()].iter().any(|root| {
+        std::fs::read_dir(root).is_ok_and(|rd| {
+            rd.filter_map(Result::ok).any(|e| {
+                let n = e.file_name().to_string_lossy().to_uppercase();
+                n.starts_with("LICENSE") || n.starts_with("LICENCE") || n.starts_with("COPYING")
+            })
         })
     });
     if found {
@@ -66,7 +67,7 @@ fn license_present(p: &Project) -> Outcome {
 fn license_files(p: &Project) -> Outcome {
     let missing: Vec<&str> = ["LICENSE-MIT", "LICENSE-APACHE"]
         .into_iter()
-        .filter(|f| !p.exists(f))
+        .filter(|f| !p.repo_exists(f))
         .collect();
     if missing.is_empty() {
         Outcome::Pass
@@ -79,12 +80,20 @@ fn license_files(p: &Project) -> Outcome {
 }
 
 fn codeowners(p: &Project) -> Outcome {
-    any_file(
+    repo_file(
         p,
         &["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"],
         "CODEOWNERS is missing",
         "Add .github/CODEOWNERS for workflows, deny.toml, supply-chain, and SECURITY.md.",
     )
+}
+
+fn repo_file(p: &Project, files: &[&str], message: &str, fix: &str) -> Outcome {
+    if files.iter().any(|f| p.repo_exists(f)) {
+        Outcome::Pass
+    } else {
+        Outcome::fail_at(message, fix, files[0], None)
+    }
 }
 
 #[cfg(test)]
