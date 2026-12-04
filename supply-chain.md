@@ -14,7 +14,7 @@ the review.
 
 [`cargo-deny`](https://embarkstudios.github.io/cargo-deny/) uses `deny.toml`
 to check dependency versions, advisories, licenses, and sources. This example
-uses `cargo-deny` 0.20 or later.
+uses `cargo-deny` 0.21 or later; the `patched` field needs 0.22.1.
 
 ```toml
 # deny.toml
@@ -33,13 +33,24 @@ feature-depth = 1
 
 # This check identifies vulnerabilities, unsound crates, and crates with no maintainer.
 [advisories]
+# The default since 0.22.0; set explicitly for clarity.
 unmaintained = "workspace"
 unsound = "all"
 yanked = "deny"
-# Set an expiration date for each advisory exception.
-ignore-expiry = "90d"
+# Error when an ignored advisory has a semver-compatible fix (added in 0.22.1).
+patched = "deny"
+# Default expiry for every ignore entry. The value is an RFC 3339 duration,
+# which must start with `P` (for example `P90D`), or an absolute date
+# in `YYYY-MM-DD` form. A duration counts from the advisory's publish date.
+ignore-expiry = "P90D"
 ignore = [
-    # { id = "RUSTSEC-YYYY-NNNN", reason = "Not reachable; upstream fix tracked in #123", expiry = "60d" }
+    # For a specific exception, prefer an absolute date. A duration counts from
+    # the advisory's publish date, not from the day you add the ignore, so an
+    # old advisory is already expired when you add it.
+    # { id = "RUSTSEC-YYYY-NNNN", reason = "Not reachable; upstream fix tracked in #123", expiry = "2027-02-28" },
+    # `allow` (added in 0.21) limits which crates may depend on the affected crate,
+    # so new dependencies cannot increase the number of affected edges.
+    # { id = "RUSTSEC-YYYY-NNNN", reason = "Only the legacy import uses it", allow = ["some-crate@0.1"] },
 ]
 
 # This list identifies the permitted SPDX licenses.
@@ -66,6 +77,18 @@ deny = [
     { crate = "openssl-sys", use-instead = "rustls" },
 ]
 
+# Raise diagnostics for crates that run at compile time: build scripts,
+# procedural macros, and executables in the crate. This gives visibility, not
+# detection. cargo-deny cannot identify actively malicious code. Use `cargo-vet`
+# for actual code review.
+[bans.build]
+executables = "deny"
+# Only the listed crates may have a build script; an empty list permits none.
+# Without this field, all crates may have build scripts.
+allow-build-scripts = [
+    { name = "libc" },
+]
+
 # Identify crates that std or core replaces, for example lazy_static and once_cell.
 [bans.std-replacements]
 scope = "workspace"
@@ -86,7 +109,7 @@ bitbucket = []
 
 | Section | Command | Conditions that the check identifies |
 |---------|---------|--------------------------------------|
-| `[advisories]` | `cargo deny check advisories` | RustSec CVEs, unsound crates, yanked versions, crates with no maintainer, and expired exceptions |
+| `[advisories]` | `cargo deny check advisories` | RustSec CVEs, unsound crates, yanked versions, crates with no maintainer, expired exceptions, and ignored advisories with a semver-compatible fix |
 | `[licenses]` | `cargo deny check licenses` | SPDX licenses outside the permitted list, such as copyleft licenses |
 | `[bans]` | `cargo deny check bans` | Wildcard dependencies, duplicate versions, prohibited C wrappers (such as `openssl-sys`), and crates that `std` replaces |
 | `[sources]` | `cargo deny check sources` | Git repositories or registries that the policy does not permit |
@@ -129,10 +152,13 @@ notes = "Reviewed by @owner on 2026-11-01; revisit by 2027-02-01 (#42)"
 
 ### Audit criteria
 
+The [built-in criteria](https://mozilla.github.io/cargo-vet/built-in-criteria.html)
+are the common basis for audits between organizations.
+
 | Criteria | Meaning |
 |----------|---------|
-| `safe-to-deploy` | The crate is safe for use in release binaries. It has no malicious code or severe defects that prevent safe use. |
-| `safe-to-run` | The crate is safe for local development and CI. It will not send secrets to unauthorized recipients or give unauthorized access to a computer. |
+| `safe-to-run` | The crate can be compiled, run, and tested on a local workstation or in controlled automation without surprising consequences, such as reading or writing data from sensitive parts of the filesystem, installing software or reconfiguring the device, connecting to untrusted network endpoints, or misusing system resources such as cryptocurrency mining. |
+| `safe-to-deploy` | The crate will not introduce a serious security vulnerability to production software exposed to untrusted input. The review must cover all `unsafe` blocks and powerful imports so an attacker cannot manipulate their runtime behavior. `safe-to-deploy` implies `safe-to-run`. |
 
 ### Audit procedure
 
@@ -166,7 +192,10 @@ binaries that you compile with `cargo-auditable`.
 # Audit Cargo.lock locally or in CI.
 cargo audit
 
-# To audit a release binary, configure cargo-audit with binary-scanning.
+# Scan a release binary. Binary scanning is part of the default cargo-audit
+# build (`binary-scanning` is a default feature), so no extra setup is needed.
+# The result is complete only for binaries that you compile with
+# `cargo auditable`, which embeds the dependency list in the binary.
 cargo audit bin target/release/my-crate
 ```
 
