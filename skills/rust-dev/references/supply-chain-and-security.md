@@ -1,6 +1,6 @@
 # Supply Chain & Security Reference
 
-## `deny.toml` (`cargo-deny` >= 0.20)
+## `deny.toml` (`cargo-deny` >= 0.21)
 
 ```toml
 [graph]
@@ -20,8 +20,9 @@ unmaintained = "workspace"
 unsound = "all"
 yanked = "deny"
 ignore = [
-    # Track review/expiry dates in the reason or linked issue (cargo-deny 0.20 does not support ignore-expiry).
-    # { id = "RUSTSEC-YYYY-NNNN", reason = "Not reachable; upstream fix tracked in #123 (review by YYYY-MM-DD)" }
+    # Use an absolute date (`YYYY-MM-DD`). A duration such as "P60D" counts
+    # from the advisory's publish date, not from when you add the ignore.
+    { id = "RUSTSEC-YYYY-NNNN", reason = "Not reachable; upstream fix tracked in #123", expiry = "2027-02-28" },
 ]
 
 [licenses]
