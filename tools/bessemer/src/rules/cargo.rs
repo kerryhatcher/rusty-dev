@@ -61,6 +61,60 @@ fn pkg_str<'a>(m: &'a Table, root: Option<&'a Table>, key: &str) -> Option<&'a s
     pkg_value(m, root, key)?.as_str()
 }
 
+/// Check package values while attributing missing inherited keys to the workspace root.
+fn each_package_value(
+    p: &Project,
+    keys: &[&str],
+    check: impl Fn(&Table, Option<&Table>, &[&str]) -> Option<(String, String)>,
+) -> Outcome {
+    let root = p.manifest.as_ref();
+    let mut missing_workspace = Vec::new();
+    let mut problems = Vec::new();
+    let mut fixes = Vec::new();
+    let mut seen = 0;
+    for (path, m) in p.all_manifests() {
+        if !m.contains_key("package") {
+            continue;
+        }
+        seen += 1;
+        let missing: Vec<&str> = keys
+            .iter()
+            .copied()
+            .filter(|key| {
+                get(m, &["package", key, "workspace"]) == Some(&Value::Boolean(true))
+                    && pkg_value(m, root, key).is_none()
+            })
+            .collect();
+        for key in &missing {
+            if !missing_workspace.contains(key) {
+                missing_workspace.push(*key);
+            }
+        }
+        if let Some((detail, fix)) = check(m, root, &missing) {
+            problems.push(format!("{}: {detail}", slash(&path)));
+            fixes.push(format!("{}: {fix}", slash(&path)));
+        }
+    }
+    if seen == 0 {
+        return Outcome::Skipped("no package manifest found".to_string());
+    }
+    if missing_workspace.is_empty() && problems.is_empty() {
+        return Outcome::Pass;
+    }
+    let member_problems = !problems.is_empty();
+    for key in missing_workspace {
+        problems.push(format!("Cargo.toml: {key} is inherited from the workspace, but [workspace.package].{key} is not set"));
+        fixes.push(format!(
+            "Set [workspace.package].{key} in the root Cargo.toml."
+        ));
+    }
+    if member_problems {
+        Outcome::fail(problems.join("; "), fixes.join(" "))
+    } else {
+        Outcome::fail_at(problems.join("; "), fixes.join(" "), "Cargo.toml", None)
+    }
+}
+
 /// Lint table `[lints.<group>]`, with workspace inheritance.
 fn lint_table<'a>(m: &'a Table, root: Option<&'a Table>, group: &str) -> Option<&'a Table> {
     let inherits = get(m, &["lints", "workspace"]) == Some(&Value::Boolean(true));
@@ -72,45 +126,58 @@ fn lint_table<'a>(m: &'a Table, root: Option<&'a Table>, group: &str) -> Option<
 }
 
 fn edition_2024(p: &Project) -> Outcome {
-    each_package(
-        p,
-        "Set `edition = \"2024\"` in [package].",
-        |m, root| match pkg_str(m, root, "edition") {
-            Some("2024") => Ok(()),
-            Some(other) => Err(format!("edition is {other}")),
-            None => Err("edition is not set".to_string()),
-        },
-    )
+    each_package_value(p, &["edition"], |m, root, missing| {
+        match pkg_str(m, root, "edition") {
+            Some("2024") => None,
+            Some(other) => Some((
+                format!("edition is {other}"),
+                "Set `edition = \"2024\"` in [package].".to_string(),
+            )),
+            None if missing.contains(&"edition") => None,
+            None => Some((
+                "edition is not set".to_string(),
+                "Set `edition = \"2024\"` in [package].".to_string(),
+            )),
+        }
+    })
 }
 
 fn rust_version(p: &Project) -> Outcome {
-    each_package(
-        p,
-        "Set `rust-version` in [package] to your MSRV.",
-        |m, root| {
-            pkg_value(m, root, "rust-version")
-                .map(|_| ())
-                .ok_or_else(|| "rust-version is not set".to_string())
-        },
-    )
+    each_package_value(p, &["rust-version"], |m, root, missing| {
+        if pkg_value(m, root, "rust-version").is_none() && !missing.contains(&"rust-version") {
+            Some((
+                "rust-version is not set".to_string(),
+                "Set `rust-version` in [package] to your MSRV.".to_string(),
+            ))
+        } else {
+            None
+        }
+    })
 }
 
 fn metadata(p: &Project) -> Outcome {
-    each_package(
-        p,
-        "Set `description`, `license`, and `repository` in [package].",
-        |m, root| {
-            let missing: Vec<&str> = ["description", "license", "repository"]
-                .into_iter()
-                .filter(|k| pkg_value(m, root, k).is_none())
-                .collect();
-            if missing.is_empty() {
-                Ok(())
-            } else {
-                Err(format!("missing {}", missing.join(", ")))
-            }
-        },
-    )
+    let keys = ["description", "license", "repository"];
+    each_package_value(p, &keys, |m, root, inherited_missing| {
+        let missing: Vec<&str> = keys
+            .into_iter()
+            .filter(|k| !inherited_missing.contains(k) && pkg_value(m, root, k).is_none())
+            .collect();
+        if missing.is_empty() {
+            None
+        } else {
+            Some((
+                format!("missing {}", missing.join(", ")),
+                format!(
+                    "Set {} in [package].",
+                    missing
+                        .iter()
+                        .map(|key| format!("`{key}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ))
+        }
+    })
 }
 
 /// True when the SPDX expression offers exactly the alternatives MIT and Apache-2.0, in any order.
@@ -133,15 +200,20 @@ fn is_mit_or_apache(expr: &str) -> bool {
 }
 
 fn license_dual(p: &Project) -> Outcome {
-    each_package(
-        p,
-        "Set `license = \"MIT OR Apache-2.0\"`.",
-        |m, root| match pkg_str(m, root, "license") {
-            Some(l) if is_mit_or_apache(l) => Ok(()),
-            Some(other) => Err(format!("license is {other}")),
-            None => Err("license is not set".to_string()),
-        },
-    )
+    each_package_value(p, &["license"], |m, root, missing| {
+        match pkg_str(m, root, "license") {
+            Some(l) if is_mit_or_apache(l) => None,
+            Some(other) => Some((
+                format!("license is {other}"),
+                "Set `license = \"MIT OR Apache-2.0\"`.".to_string(),
+            )),
+            None if missing.contains(&"license") => None,
+            None => Some((
+                "license is not set".to_string(),
+                "Set `license = \"MIT OR Apache-2.0\"`.".to_string(),
+            )),
+        }
+    })
 }
 
 fn forbid_unsafe(p: &Project) -> Outcome {
@@ -333,6 +405,125 @@ mod tests {
             ),
         ]);
         assert!(passes(&edition_2024(&p)));
+    }
+
+    #[test]
+    fn missing_inherited_keys_point_to_root_for_every_package_rule() {
+        let (_d, p) = project(&[
+            ("Cargo.toml", "[workspace]\nmembers=[\"a\",\"b\"]\n"),
+            (
+                "a/Cargo.toml",
+                "[package]\nname=\"a\"\nedition.workspace=true\nrust-version.workspace=true\ndescription.workspace=true\nlicense.workspace=true\nrepository.workspace=true\n",
+            ),
+            (
+                "b/Cargo.toml",
+                "[package]\nname=\"b\"\nedition.workspace=true\nrust-version.workspace=true\ndescription.workspace=true\nlicense.workspace=true\nrepository.workspace=true\n",
+            ),
+        ]);
+        for (outcome, keys) in [
+            (edition_2024(&p), vec!["edition"]),
+            (rust_version(&p), vec!["rust-version"]),
+            (metadata(&p), vec!["description", "license", "repository"]),
+            (license_dual(&p), vec!["license"]),
+        ] {
+            let Outcome::Fail {
+                message, fix, path, ..
+            } = outcome
+            else {
+                panic!("expected failure")
+            };
+            assert_eq!(path.as_deref(), Some(std::path::Path::new("Cargo.toml")));
+            assert!(
+                !message.contains("a/Cargo.toml") && !message.contains("b/Cargo.toml"),
+                "{message}"
+            );
+            for key in keys {
+                let field = format!("[workspace.package].{key}");
+                assert_eq!(message.matches(&field).count(), 1, "{message}");
+                assert!(fix.contains(&field), "{fix}");
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_inherited_and_member_missing_keys_are_both_reported() {
+        let (_d, p) = project(&[
+            ("Cargo.toml", "[workspace]\nmembers=[\"a\"]\n"),
+            (
+                "a/Cargo.toml",
+                "[package]\nname=\"a\"\ndescription.workspace=true\nlicense=\"MIT\"\n",
+            ),
+        ]);
+        let Outcome::Fail {
+            message, fix, path, ..
+        } = metadata(&p)
+        else {
+            panic!("expected failure")
+        };
+        assert_eq!(path, None);
+        assert!(
+            message.contains("a/Cargo.toml: missing repository"),
+            "{message}"
+        );
+        assert!(
+            message.contains("Cargo.toml: description is inherited"),
+            "{message}"
+        );
+        assert!(
+            fix.contains("a/Cargo.toml: Set `repository` in [package].")
+                && fix.contains("[workspace.package].description")
+                && !fix.contains("`description`")
+                && !fix.contains("`license`"),
+            "{fix}"
+        );
+    }
+
+    #[test]
+    fn workspace_package_inherits_rust_version_and_metadata() {
+        let (_d, p) = project(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers=[\"a\"]\n[workspace.package]\nrust-version=\"1.85\"\ndescription=\"d\"\nlicense=\"MIT OR Apache-2.0\"\nrepository=\"r\"\n",
+            ),
+            (
+                "a/Cargo.toml",
+                "[package]\nname=\"a\"\nrust-version.workspace=true\ndescription.workspace=true\nlicense.workspace=true\nrepository.workspace=true\n",
+            ),
+        ]);
+        assert!(passes(&rust_version(&p)));
+        assert!(passes(&metadata(&p)));
+        assert!(passes(&license_dual(&p)));
+    }
+
+    #[test]
+    fn clippy_lints_inherit_workspace_table_or_report_missing() {
+        for (root_lints, expected_pass) in [
+            (
+                "[workspace.lints.clippy]\nall=\"warn\"\npedantic=\"warn\"\n",
+                true,
+            ),
+            ("[workspace.lints.rust]\nunsafe_code=\"forbid\"\n", false),
+        ] {
+            let root = format!("[workspace]\nmembers=[\"a\"]\n{root_lints}");
+            let (_d, p) = project(&[
+                ("Cargo.toml", &root),
+                (
+                    "a/Cargo.toml",
+                    "[package]\nname=\"a\"\n[lints]\nworkspace=true\n",
+                ),
+            ]);
+            let outcome = clippy_lints(&p);
+            assert_eq!(passes(&outcome), expected_pass);
+            if !expected_pass {
+                let (message, _) = failure(&outcome);
+                assert!(
+                    message.contains("a/Cargo.toml")
+                        && message.contains("all")
+                        && message.contains("pedantic"),
+                    "{message}"
+                );
+            }
+        }
     }
 
     #[test]
