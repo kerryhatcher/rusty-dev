@@ -2,7 +2,6 @@ name: Validate generated docs
 
 on:
   pull_request:
-    paths: ['*.md', 'web/**', '.github/workflows/validate.yml']
   push:
     branches: [main]
     paths: ['*.md', 'web/**', '.github/workflows/validate.yml']
@@ -12,7 +11,64 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      relevant: ${{ steps.filter.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect documentation changes
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = pull_request ]; then
+            base="$PR_BASE_SHA"
+            head="$PR_HEAD_SHA"
+          else
+            base="$PUSH_BEFORE_SHA"
+            head="$PUSH_HEAD_SHA"
+          fi
+
+          if [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          relevant=false
+          while IFS= read -r file; do
+            case "$file" in
+              *.md)
+                if [[ "$file" != */* ]]; then
+                  relevant=true
+                  break
+                fi
+                ;;
+              web/*|.github/workflows/validate.yml)
+                relevant=true
+                break
+                ;;
+            esac
+          done < <(git diff --name-only "$base" "$head")
+
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+
+  docs:
+    name: Validate generated docs
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -42,3 +98,20 @@ jobs:
       - run: bun run validate:nu
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:browser
+
+  validate:
+    name: validate
+    if: always()
+    needs: [changes, docs]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report validation result
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          DOCS_RESULT: ${{ needs.docs.result }}
+        run: |
+          if [ "$CHANGES_RESULT" = success ] && { [ "$DOCS_RESULT" = success ] || [ "$DOCS_RESULT" = skipped ]; }; then
+            exit 0
+          fi
+          echo "Change detection: $CHANGES_RESULT; documentation validation: $DOCS_RESULT"
+          exit 1
