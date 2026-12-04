@@ -1,5 +1,7 @@
 //! Project model: the files of a Rust project, read once.
 
+use saphyr::LoadableYamlNode;
+
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -67,7 +69,7 @@ pub struct Workflow {
     /// Path relative to the project root, including `..` for repository-level workflows.
     pub path: PathBuf,
     /// Parsed YAML.
-    pub doc: serde_yaml_ng::Value,
+    pub doc: saphyr::YamlOwned,
     /// Raw text.
     pub text: String,
 }
@@ -704,12 +706,13 @@ fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workf
     for path in paths {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
         match read_bounded(&path) {
-            Ok(text) => match serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text) {
-                Ok(doc) => out.push(Workflow {
+            Ok(text) => match saphyr::YamlOwned::load_from_str(&text) {
+                Ok(mut docs) if docs.len() == 1 => out.push(Workflow {
                     path: rel,
-                    doc,
+                    doc: docs.remove(0),
                     text,
                 }),
+                Ok(_) => errors.push((rel, "expected a single YAML document".to_string())),
                 Err(e) => errors.push((rel, e.to_string())),
             },
             Err(e) => errors.push((rel, e)),

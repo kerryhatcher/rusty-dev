@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use serde_yaml_ng::Value;
+use saphyr::{ScalarOwned, YamlOwned as Value};
 
 use crate::project::{Project, Workflow};
 use crate::rule::{FnRule, Outcome, ProjectType, Tier};
@@ -42,14 +42,11 @@ pub fn rules() -> Vec<FnRule> {
 
 const SKIP_NO_WORKFLOWS: &str = "no workflow files";
 
-/// Names of the triggers in the `on:` key. YAML 1.1 parsers can read `on` as `true`.
+/// Names of the triggers in the `on:` key.
 fn triggers(w: &Workflow) -> Vec<String> {
-    let Value::Mapping(map) = &w.doc else {
-        return Vec::new();
-    };
-    let on = map.get("on").or_else(|| map.get(Value::Bool(true)));
+    let on = w.doc.as_mapping_get("on");
     match on {
-        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Value(ScalarOwned::String(s))) => vec![s.clone()],
         Some(Value::Sequence(seq)) => seq
             .iter()
             .filter_map(|v| v.as_str().map(str::to_string))
@@ -70,11 +67,11 @@ fn has_trigger(p: &Project, name: &str) -> bool {
 
 /// All steps of all jobs.
 fn steps(w: &Workflow) -> Vec<&Value> {
-    let Some(jobs) = w.doc.get("jobs").and_then(Value::as_mapping) else {
+    let Some(jobs) = w.doc.as_mapping_get("jobs").and_then(Value::as_mapping) else {
         return Vec::new();
     };
     jobs.values()
-        .filter_map(|j| j.get("steps").and_then(Value::as_sequence))
+        .filter_map(|j| j.as_mapping_get("steps").and_then(Value::as_sequence))
         .flatten()
         .collect()
 }
@@ -206,7 +203,7 @@ fn locked_flag(p: &Project) -> Outcome {
     let mut offenders = Vec::new();
     for w in &p.workflows {
         for step in steps(w) {
-            let Some(script) = step.get("run").and_then(Value::as_str) else {
+            let Some(script) = step.as_mapping_get("run").and_then(Value::as_str) else {
                 continue;
             };
             for cmd in join_continuations(script)
@@ -247,12 +244,12 @@ fn actions_pinned(p: &Project) -> Outcome {
     for w in &p.workflows {
         let mut uses: Vec<&str> = steps(w)
             .iter()
-            .filter_map(|s| s.get("uses").and_then(Value::as_str))
+            .filter_map(|s| s.as_mapping_get("uses").and_then(Value::as_str))
             .collect();
-        if let Some(jobs) = w.doc.get("jobs").and_then(Value::as_mapping) {
+        if let Some(jobs) = w.doc.as_mapping_get("jobs").and_then(Value::as_mapping) {
             uses.extend(
                 jobs.values()
-                    .filter_map(|j| j.get("uses").and_then(Value::as_str)),
+                    .filter_map(|j| j.as_mapping_get("uses").and_then(Value::as_str)),
             );
         }
         for u in uses.into_iter().filter(|u| !is_pinned(u)) {
@@ -276,9 +273,9 @@ fn permissions_read(p: &Project) -> Outcome {
     }
     let mut offenders = Vec::new();
     for w in &p.workflows {
-        let what = match w.doc.get("permissions") {
+        let what = match w.doc.as_mapping_get("permissions") {
             None => Some("no top-level permissions".to_string()),
-            Some(Value::String(s)) if s == "write-all" => {
+            Some(Value::Value(ScalarOwned::String(s))) if s == "write-all" => {
                 Some("permissions: write-all".to_string())
             }
             Some(Value::Mapping(m)) if m.values().any(|v| v.as_str() == Some("write")) => {
@@ -308,14 +305,20 @@ fn persist_credentials(p: &Project) -> Outcome {
     let mut offenders = Vec::new();
     for w in &p.workflows {
         for step in steps(w) {
-            let uses = step.get("uses").and_then(Value::as_str).unwrap_or("");
+            let uses = step
+                .as_mapping_get("uses")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if !uses.starts_with("actions/checkout@") {
                 continue;
             }
             // The checkout action reads the input as a string, so `"false"` also works.
-            let ok = match step.get("with").and_then(|x| x.get("persist-credentials")) {
-                Some(Value::Bool(b)) => !b,
-                Some(Value::String(s)) => s.eq_ignore_ascii_case("false"),
+            let ok = match step
+                .as_mapping_get("with")
+                .and_then(|x| x.as_mapping_get("persist-credentials"))
+            {
+                Some(Value::Value(ScalarOwned::Boolean(b))) => !b,
+                Some(Value::Value(ScalarOwned::String(s))) => s.eq_ignore_ascii_case("false"),
                 _ => false,
             };
             if !ok {
@@ -458,6 +461,21 @@ mod tests {
         assert!(passes(&workflow_exists(&p)));
         let (_d, p) = proj("on: push\njobs: {}\n");
         assert!(!passes(&workflow_exists(&p)));
+    }
+
+    #[test]
+    fn workflow_triggers_accept_github_actions_forms() {
+        for body in [
+            "on: pull_request\njobs: {}\n",
+            "'on': [push, pull_request, merge_group]\njobs: {}\n",
+            "on:\n  pull_request:\n    branches: [main]\n  merge_group:\n  schedule:\n    - cron: '0 0 * * *'\njobs: {}\n",
+        ] {
+            let (_d, p) = proj(body);
+            assert!(passes(&workflow_exists(&p)), "{body}");
+        }
+        let (_d, p) = proj("on: [pull_request, merge_group, schedule]\njobs: {}\n");
+        assert!(passes(&merge_group(&p)));
+        assert!(passes(&scheduled(&p)));
     }
 
     #[test]

@@ -384,7 +384,7 @@ reports are important. Do not open a public issue. Follow
 - The crates that do the hard parts: [clap](https://crates.io/crates/clap),
   [serde](https://crates.io/crates/serde),
   [toml](https://crates.io/crates/toml),
-  [serde_yaml_ng](https://crates.io/crates/serde_yaml_ng),
+  [saphyr](https://github.com/saphyr-rs/saphyr),
   [owo-colors](https://crates.io/crates/owo-colors),
   [insta](https://crates.io/crates/insta), and
   [assert_cmd](https://crates.io/crates/assert_cmd).
