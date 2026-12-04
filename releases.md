@@ -388,7 +388,9 @@ GitHub Actions no longer has `macos-14`.
     [`cargo-zigbuild`](https://github.com/rust-cross/cargo-zigbuild/), for
     example `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28`.
     A test build with `.2.28` needed no symbol newer than `GLIBC_2.28` and
-    ran on Debian 10 (`glibc` 2.28).
+    ran on Debian 10 (`glibc` 2.28). To keep the dependency record that the
+    next section requires, run `cargo auditable zigbuild` instead. A test
+    build with that command embedded the record, and `rust-audit-info` read it.
   - Build in a pinned container image of the oldest distribution you support.
     A test build in `rust:1-bullseye` (`glibc` 2.31) needed no symbol newer
     than `GLIBC_2.30`. Pin the image by digest.
