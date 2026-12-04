@@ -91,7 +91,7 @@ cargo test --doc --all-features --locked   # omit if package has no library targ
 ## Dependencies & Supply Chain Security
 
 - **Minimal dependencies**: If 30–50 lines of `std` code suffice, avoid adding a crate. Disable default features when only a subset is needed (`default-features = false`). Prefer pure-Rust backends (`rustls`, `miniz_oxide`, `gix`) over C `-sys` wrappers.
-- **Minimum publication age**: Set `global-min-publish-age = "7 days"` in `.cargo/config.toml` (Cargo 1.100+) and `cooldown` in `.github/dependabot.yml` with grouped minor/patch updates.
+- **Minimum publication age**: Set `global-min-publish-age = "7 days"` in the `[registry]` table of `.cargo/config.toml` (Cargo 1.100+) and `cooldown` in `.github/dependabot.yml` with grouped minor/patch updates. The age filters only new selections: `Cargo.lock` entries are kept, `cargo install` ignores the age (pin `cargo install --locked tool@x.y.z`), and `registries.<name>.min-publish-age` overrides it for one registry.
 - **Four-layer verification**:
   1. `cargo audit` — RustSec advisories on `Cargo.lock` (and `cargo audit bin` on `cargo-auditable` binaries).
   2. `cargo deny check` — Advisories, SPDX license allowlist, banned crates (e.g. `openssl-sys`), wildcards, `std`-replacements, and allowed sources (`crates.io` only).

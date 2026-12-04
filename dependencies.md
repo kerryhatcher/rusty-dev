@@ -44,6 +44,16 @@ updates:
       actions:
         patterns:
           - "*"
+
+  - package-ecosystem: "rust-toolchain"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore" # PR title "chore(deps): bump …"
+      include: "scope"
+    cooldown:
+      default-days: 7
 ```
 
 ### Purposes of `groups:` and `cooldown:`
@@ -53,7 +63,9 @@ updates:
   weekly pull request. Review major updates in different pull requests.
 - Use `cooldown:` to give reviewers time to find malicious releases before
   Dependabot selects them. An interval of three to seven days is an example.
-  Security advisory updates can ignore this interval automatically.
+  `cooldown:` applies to version updates only. It never delays a security
+  update. If you omit the `cooldown:` block, Dependabot applies a default
+  cooldown of three days to version updates.
 
 ### Updates that Dependabot can make
 
@@ -61,8 +73,14 @@ updates:
   For GitHub Actions, it updates the commit SHA and the version comment.
 - Dependabot opens security update pull requests immediately. This also
   applies to transitive dependencies that appear only in `Cargo.lock`.
-- Dependabot does not update `rust-toolchain.toml`. To update this file
-  automatically, use [Renovate](https://docs.renovatebot.com/).
+- Dependabot updates `channel` in `rust-toolchain.toml` and in a
+  `rust-toolchain` file when you add `package-ecosystem: "rust-toolchain"`.
+  GitHub added this ecosystem in August 2025
+  ([changelog](https://github.blog/changelog/2025-08-19-dependabot-now-supports-rust-toolchain-updates/)).
+  It makes version updates only, not security updates.
+- Keep the MSRV in `rust-version` and in the `RUSTUP_TOOLCHAIN` value of the
+  MSRV job. The toolchain ecosystem changes only `channel`, so a toolchain
+  update does not move the MSRV.
 
 ## Cargo minimum publication age (Rust 1.100 or later)
 
@@ -75,6 +93,18 @@ Set the same minimum age in `.cargo/config.toml`. Cargo 1.100 added this option.
 [registry]
 global-min-publish-age = "7 days"
 ```
+
+`cargo install` ignores the minimum age. Pin the version of each tool that you
+install, for example `cargo install --locked tool@x.y.z`.
+
+Versions that are already in `Cargo.lock` are kept, so the minimum age filters
+only new selections. A plain `cargo update` can still downgrade or fail on a
+locked version that is younger than the minimum age
+([cargo#17642](https://github.com/rust-lang/cargo/issues/17642)).
+
+To use a different age for one registry, set
+`registries.<name>.min-publish-age`. The environment variable
+`CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE` sets the global age.
 
 If a necessary security patch is newer than the minimum age, examine the advisory.
 Then use this command to select the patch.
@@ -156,13 +186,16 @@ entry. The `--with-metadata` flag can change `Cargo.lock`.
 
 ```toml
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 ```
 
 If only some features are necessary, disable the default features.
 When possible, use a pure-Rust backend such as `miniz_oxide` or `rustls`.
 You can then build without a C toolchain. It can also decrease the amount
 of `unsafe` code at the foreign function interface (FFI).
+
+Reqwest 0.13 renamed the `rustls-tls` feature to `rustls`. It uses rustls as
+the default TLS backend.
 
 ### New dependencies
 
@@ -177,7 +210,8 @@ Give the license, maintenance status, and `cargo vet` audit or exemption status.
   Use `--locked` in CI and release builds.
 - For a library, usually commit `Cargo.lock`. This gives CI and MSRV checks a
   fixed set of dependency versions. It also supports `git bisect`. Cargo
-  `new --lib` no longer adds the lockfile to `.gitignore` as of Rust 1.75.
+  `new --lib` no longer adds the lockfile to `.gitignore` as of Rust 1.74
+  ([cargo#12382](https://github.com/rust-lang/cargo/pull/12382)).
 - Cargo uses the dependencies' `Cargo.toml` files to select versions for users
   of a published library. It ignores the dependencies' lockfiles.
 - If you commit a library lockfile, add a scheduled, non-blocking CI job on `stable`.

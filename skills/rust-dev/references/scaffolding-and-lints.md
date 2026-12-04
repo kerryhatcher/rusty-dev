@@ -58,7 +58,7 @@ let pct = used.clamp(0.0, 100.0) as u8;
 
 ```toml
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 ```
 
