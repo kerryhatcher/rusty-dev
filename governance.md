@@ -127,8 +127,11 @@ For protected branches, enable these options.
 - **Require linear history**
 - **Block force pushes**
 
-Set the minimum number of independent approvals to one. Make the `test`,
-`lint & doc`, `semver`, `msrv`, `security`, `vet`, and `pr-title` checks mandatory.
+Set the minimum number of independent approvals to one. Make the
+`ci-success`, `semver`, and `pr-title` checks mandatory. `ci-success` is the
+aggregate job in the [CI workflow](ci-cd.md#the-ci-workflow). It needs
+`test`, `lint`, `msrv`, `security`, and `vet`, so you do not list the matrix
+job names such as `test (ubuntu-latest)` and `msrv (1.96)` in the ruleset.
 Refer to [Release automation](releases.md#enforcing-the-convention) for `pr-title`.
 
 Enable **Require branches to be up to date**. If you use a GitHub merge queue,

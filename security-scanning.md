@@ -100,8 +100,7 @@ geiger:
   examined the code. Examine unexpected increases after a dependency change.
 - `cargo-geiger` has many dependencies. New Rust syntax can make a scanner update necessary.
   For a smaller syntax scanner, use
-  [`cargo-issafe`](https://crates.io/crates/cargo-issafe) or
-  [`cargo-trust`](https://github.com/ids1024/cargo-trust).
+  [`cargo-issafe`](https://crates.io/crates/cargo-issafe).
 - For call-graph analysis of `unsafe`, filesystem, and network operations,
   you can use [`cargo-scan`](https://github.com/PLSysSec/cargo-scan).
 
@@ -123,7 +122,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
-          tool: just,cargo-audit,cargo-deny,cargo-geiger
+          tool: just@1.59.0,cargo-audit@0.23.0,cargo-deny@0.22.1
+          fallback: none
+      - run: cargo install --locked cargo-geiger@0.14.0
+        continue-on-error: true
       - run: cargo audit
       - run: cargo deny check
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -133,7 +135,7 @@ jobs:
           scanners: vuln,secret
           exit-code: "1"
           skip-dirs: target
-      - uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           advanced-security: false
       - run: just geiger
