@@ -1,6 +1,7 @@
 //! Project model: the files of a Rust project, read once.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::rule::ProjectType;
@@ -159,7 +160,7 @@ impl Project {
     }
 
     /// Pick the first candidate that exists, preferring all project-local candidates over the
-    /// repository root, and read it. A local file that exists but cannot be read yields its
+    /// repository root, and read it. A local candidate that exists but cannot be inspected or read yields its
     /// error; the repository copy is only used when no local candidate exists.
     #[must_use]
     pub fn repo_read_first(&self, paths: &[&str]) -> Option<(PathBuf, Result<String, String>)> {
@@ -168,8 +169,12 @@ impl Project {
         for (root, relative) in [(&self.root, PathBuf::new()), (&repo, prefix)] {
             for path in paths {
                 let full = root.join(path);
-                if full.symlink_metadata().is_ok() {
-                    return Some((relative.join(path), read_bounded(&full)));
+                match full.symlink_metadata() {
+                    Ok(_) => return Some((relative.join(path), read_bounded(&full))),
+                    // Only a missing candidate means "keep searching"; anything else (such as a
+                    // permission failure) must not let a repository copy mask the local one.
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Some((relative.join(path), Err(e.to_string()))),
                 }
             }
         }
@@ -1339,6 +1344,28 @@ mod tests {
             .collect();
         dirs.sort();
         assert_eq!(dirs, ["a", "tools/helper"]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn inaccessible_local_candidate_is_not_replaced_by_repository_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = project_dir();
+        write(&d, ".github/dependabot.yml", "cooldown:\n");
+        write(&d, "crates/demo/Cargo.toml", PKG);
+        write(&d, "crates/demo/.github/dependabot.yaml", "version: 2\n");
+        let locked = d.path().join("crates/demo/.github");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let readable_anyway = fs::symlink_metadata(locked.join("dependabot.yaml")).is_ok(); // For example as root.
+        let p = Project::load(&d.path().join("crates/demo"), None).unwrap();
+        let found = p.repo_read_first(&[".github/dependabot.yml", ".github/dependabot.yaml"]);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        if readable_anyway {
+            return;
+        }
+        let (path, text) = found.expect("the local candidate is reported");
+        assert_eq!(path, Path::new(".github/dependabot.yml"));
+        assert!(text.is_err(), "{text:?}");
     }
 
     #[test]

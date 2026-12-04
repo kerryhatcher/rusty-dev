@@ -3,6 +3,7 @@
 use super::{any_file, check};
 use crate::project::Project;
 use crate::rule::{FnRule, Outcome, Tier};
+use ignore::gitignore::GitignoreBuilder;
 
 /// Rules of this area.
 #[must_use]
@@ -47,16 +48,23 @@ fn justfile(p: &Project) -> Outcome {
 
 /// True when `.gitignore` text ignores the `target` directory that sits at `dir` (a `/`-separated
 /// path relative to the directory holding that `.gitignore`; empty when they are the same).
+///
+/// Matching follows Git: anchored and unanchored patterns, parent directories, negation and
+/// the last matching pattern all apply.
 fn ignores_target(text: &str, dir: &str) -> bool {
     let target = if dir.is_empty() {
         "target".to_string()
     } else {
         format!("{dir}/target")
     };
-    text.lines().map(str::trim).any(|l| {
-        let l = l.strip_suffix('/').unwrap_or(l);
-        l == "target" || l == "**/target" || l.strip_prefix('/') == Some(target.as_str())
-    })
+    let mut builder = GitignoreBuilder::new("");
+    for line in text.lines() {
+        // Like Git, skip a line that is not a valid pattern.
+        let _ = builder.add_line(None, line);
+    }
+    builder
+        .build()
+        .is_ok_and(|m| m.matched_path_or_any_parents(&target, true).is_ignore())
 }
 
 fn gitignore_target(p: &Project) -> Outcome {
@@ -162,6 +170,29 @@ mod tests {
         assert!(ignores_target("target/\n", "crates/demo"));
         assert!(ignores_target("/crates/demo/target/\n", "crates/demo"));
         assert!(!ignores_target("/other/target\n", "crates/demo"));
+    }
+
+    #[test]
+    fn root_gitignore_slash_in_middle_anchors_the_pattern() {
+        assert!(ignores_target("crates/demo/target/\n", "crates/demo"));
+        assert!(!ignores_target("crates/other/target/\n", "crates/demo"));
+        assert!(ignores_target("target/\n", ""));
+        assert!(ignores_target("/target\n", ""));
+    }
+
+    #[test]
+    fn later_negation_wins() {
+        assert!(!ignores_target(
+            "target/\n!/crates/demo/target/\n",
+            "crates/demo"
+        ));
+        assert!(ignores_target("!/target\n/target\n", ""));
+        assert!(!ignores_target("/target\n!/target\n", ""));
+    }
+
+    #[test]
+    fn ignored_parent_directory_covers_target() {
+        assert!(ignores_target("crates/\n", "crates/demo"));
     }
 
     #[test]
