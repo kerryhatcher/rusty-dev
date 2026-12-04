@@ -335,7 +335,10 @@ Report files never contain colour codes. The tool creates parent folders.
   nearest parent with a `.git` entry) for repository-level files: workflows,
   `SECURITY.md`, `LICENSE`, `CODEOWNERS`, Dependabot config, `.gitignore`,
   `deny.toml`, `supply-chain/config.toml`, and `release-plz.toml`. A copy in the
-  crate folder wins. Paths in findings stay relative to the crate folder, for
+  crate folder wins, even when it cannot be read: the read error is reported and
+  the repository copy is not used. Anchored `.gitignore` patterns count
+  relative to the `.gitignore` that holds them, so a root `/target` does not
+  cover a nested crate's `target` folder, but `target/` does. Paths in findings stay relative to the crate folder, for
   example `../../deny.toml`. `Cargo.lock` is still read only from the crate
   folder.
 - Inside a git repository, workflows load only from the repository root's

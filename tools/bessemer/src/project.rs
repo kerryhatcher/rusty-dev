@@ -158,19 +158,36 @@ impl Project {
         self.exists(rel) || repository_root(&self.root).join(rel).exists()
     }
 
-    /// Read the first available file, preferring all project-local candidates.
+    /// Pick the first candidate that exists, preferring all project-local candidates over the
+    /// repository root, and read it. A local file that exists but cannot be read yields its
+    /// error; the repository copy is only used when no local candidate exists.
     #[must_use]
-    pub fn repo_read_first(&self, paths: &[&str]) -> Option<(PathBuf, String)> {
+    pub fn repo_read_first(&self, paths: &[&str]) -> Option<(PathBuf, Result<String, String>)> {
         let repo = repository_root(&self.root);
         let prefix = relative_repo_prefix(&self.root, &repo);
         for (root, relative) in [(&self.root, PathBuf::new()), (&repo, prefix)] {
             for path in paths {
-                if let Some(text) = read_small_text(&root.join(path)) {
-                    return Some((relative.join(path), text));
+                let full = root.join(path);
+                if full.symlink_metadata().is_ok() {
+                    return Some((relative.join(path), read_bounded(&full)));
                 }
             }
         }
         None
+    }
+
+    /// The project directory relative to the repository root, with `/` separators; empty at the root.
+    pub(crate) fn dir_in_repo(&self) -> String {
+        let absolute = fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
+        absolute
+            .strip_prefix(repository_root(&self.root))
+            .map(|p| {
+                p.components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn repo_root(&self) -> PathBuf {

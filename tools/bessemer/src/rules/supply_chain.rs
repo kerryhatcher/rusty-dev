@@ -41,6 +41,12 @@ fn deny_toml(p: &Project) -> Outcome {
     let Some((path, text)) = p.repo_read_first(&["deny.toml"]) else {
         return Outcome::fail_at("deny.toml is missing", fix, "deny.toml", None);
     };
+    let text = match text {
+        Ok(text) => text,
+        Err(e) => {
+            return Outcome::fail_at(format!("deny.toml cannot be read: {e}"), fix, path, None);
+        }
+    };
     let Ok(t) = text.parse::<toml::Table>() else {
         return Outcome::fail_at("deny.toml is not valid TOML", fix, path, None);
     };
@@ -100,8 +106,14 @@ fn dependabot(p: &Project) -> Outcome {
             ".github/dependabot.yml",
             None,
         ),
-        Some((_, t)) if t.contains("cooldown") => Outcome::Pass,
-        Some((path, _)) => Outcome::fail_at(
+        Some((_, Ok(t))) if t.contains("cooldown") => Outcome::Pass,
+        Some((path, Err(e))) => Outcome::fail_at(
+            format!("Dependabot configuration cannot be read: {e}"),
+            "Make the Dependabot configuration a readable UTF-8 file below 1 MB.",
+            path,
+            None,
+        ),
+        Some((path, Ok(_))) => Outcome::fail_at(
             "Dependabot configuration has no cooldown",
             "Add `cooldown` with `default-days: 7` to each update entry.",
             path,

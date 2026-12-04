@@ -45,17 +45,42 @@ fn justfile(p: &Project) -> Outcome {
     )
 }
 
+/// True when `.gitignore` text ignores the `target` directory that sits at `dir` (a `/`-separated
+/// path relative to the directory holding that `.gitignore`; empty when they are the same).
+fn ignores_target(text: &str, dir: &str) -> bool {
+    let target = if dir.is_empty() {
+        "target".to_string()
+    } else {
+        format!("{dir}/target")
+    };
+    text.lines().map(str::trim).any(|l| {
+        let l = l.strip_suffix('/').unwrap_or(l);
+        l == "target" || l == "**/target" || l.strip_prefix('/') == Some(target.as_str())
+    })
+}
+
 fn gitignore_target(p: &Project) -> Outcome {
-    let text = p
-        .repo_read_first(&[".gitignore"])
-        .map(|(_, text)| text)
-        .unwrap_or_default();
-    check(
-        text.lines()
-            .any(|l| matches!(l.trim(), "target" | "/target" | "target/" | "/target/")),
-        ".gitignore does not ignore target",
-        "Add `/target` to .gitignore.",
-    )
+    let fix = "Add `/target` to the project's .gitignore.";
+    let Some((path, text)) = p.repo_read_first(&[".gitignore"]) else {
+        return Outcome::fail_at(".gitignore does not ignore target", fix, ".gitignore", None);
+    };
+    let text = match text {
+        Ok(text) => text,
+        Err(e) => {
+            return Outcome::fail_at(format!(".gitignore cannot be read: {e}"), fix, path, None);
+        }
+    };
+    // Anchored patterns are relative to the .gitignore that holds them.
+    let dir = if path.starts_with("..") {
+        p.dir_in_repo()
+    } else {
+        String::new()
+    };
+    if ignores_target(&text, &dir) {
+        Outcome::Pass
+    } else {
+        Outcome::fail_at(".gitignore does not ignore target", fix, path, None)
+    }
 }
 
 fn agents_md(p: &Project) -> Outcome {
@@ -116,12 +141,27 @@ mod tests {
                 &[(".gitignore", "node_modules\n")],
             ),
             (
+                "gitignore-double-star",
+                gitignore_target,
+                &[(".gitignore", "**/target\n")],
+                &[],
+            ),
+            (
                 "gitignore-slash",
                 gitignore_target,
                 &[(".gitignore", "target/\n")],
                 &[],
             ),
         ]);
+    }
+
+    #[test]
+    fn anchored_patterns_are_relative_to_their_gitignore() {
+        assert!(ignores_target("/target\n", ""));
+        assert!(!ignores_target("/target\n", "crates/demo"));
+        assert!(ignores_target("target/\n", "crates/demo"));
+        assert!(ignores_target("/crates/demo/target/\n", "crates/demo"));
+        assert!(!ignores_target("/other/target\n", "crates/demo"));
     }
 
     #[test]

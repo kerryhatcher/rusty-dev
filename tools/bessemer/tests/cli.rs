@@ -549,7 +549,12 @@ fn nested_crate_discovers_repository_tool_configs() {
         ids.map(|id| all.iter().find(|f| f["id"] == id).unwrap().clone())
     };
     assert!(findings().iter().all(|f| f["status"] == "fail"));
+    // A root-anchored `/target` does not cover a nested crate's target directory.
     fs::write(root.join(".gitignore"), "/target\n").unwrap();
+    let [gitignore, ..] = findings();
+    assert_eq!(gitignore["status"], "fail");
+    assert_eq!(gitignore["path"], "../../.gitignore");
+    fs::write(root.join(".gitignore"), "target/\n").unwrap();
     fs::write(
         root.join("deny.toml"),
         "[advisories]\n[licenses]\n[bans]\n[sources]\n",
@@ -565,11 +570,24 @@ fn nested_crate_discovers_repository_tool_configs() {
     let [_, deny, ..] = findings();
     assert_eq!(deny["status"], "fail");
     assert_eq!(deny["path"], "deny.toml");
+    // A local file that exists but cannot be read is reported, not replaced by the repository copy.
+    fs::write(project.join("deny.toml"), [0xff, 0xfe, 0x00]).unwrap();
+    let [_, deny, ..] = findings();
+    assert_eq!(deny["status"], "fail");
+    assert_eq!(deny["path"], "deny.toml");
+    assert!(
+        deny["message"].as_str().unwrap().contains("cannot be read"),
+        "{deny}"
+    );
     fs::remove_file(project.join("deny.toml")).unwrap();
     fs::write(root.join("deny.toml"), "[advisories]\n").unwrap();
     let [_, deny, ..] = findings();
     assert_eq!(deny["status"], "fail");
     assert_eq!(deny["path"], "../../deny.toml");
+    // A project-local `/target` covers the project's own target directory.
+    fs::write(project.join(".gitignore"), "/target\n").unwrap();
+    let [gitignore, ..] = findings();
+    assert_eq!(gitignore["status"], "pass");
 }
 
 #[test]
