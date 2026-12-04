@@ -286,8 +286,10 @@ with the version.
 ```
 
 A person with access to an upstream action repository can move a tag such as
-`@v1` or `@v0.36.0`. In March 2026, attackers moved more than 75 tags of the
-Trivy actions to code that could steal credentials (`CVE-2026-33634`).
+`@v1` or `@v0.36.0`. In March 2026, attackers moved 76 of the 77 tags of
+`trivy-action` to code that could steal credentials (`CVE-2026-33634`; see
+[Security scanning](security-scanning.md#repository--lockfile-scanning-trivy)
+for the affected versions).
 Workflows that used the affected tags started the malicious code. Workflows
 with unaffected commit SHAs continued to use their original code.
 

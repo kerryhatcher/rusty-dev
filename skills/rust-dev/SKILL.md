@@ -104,7 +104,7 @@ For `deny.toml`, `supply-chain/config.toml`, `.github/dependabot.yml`, `SECURITY
 
 ## CI/CD, Releases & Governance
 
-- **CI workflow**: Split `test` (Linux/macOS/Windows matrix), `lint & doc`, `msrv`, `semver` (libraries), `security`, and `vet` into parallel jobs. Default `permissions: { contents: read }`, set `persist-credentials: false`, pin every GitHub Action to a full 40-character commit SHA, and include `merge_group` + weekly `schedule` triggers.
+- **CI workflow**: Split `test` (Linux/macOS/Windows matrix), `lint & doc`, `msrv`, `semver` (libraries), `security`, and `vet` into parallel jobs. Default `permissions: { contents: read }`, set `persist-credentials: false`, pin every GitHub Action to a full 40-character commit SHA (tags are mutable: in March 2026 attackers moved 76 of 77 `trivy-action` tags to credential-stealing code, `CVE-2026-33634`), and include `merge_group` + weekly `schedule` triggers.
 - **Conventional Commits**: Enforce via `pr-title.yml` and squash-merge using PR title only (`PR_TITLE` + `BLANK` body). Use `!` in the header (`feat!:`, `refactor(api)!:`) for breaking changes; never rely solely on a `BREAKING CHANGE:` footer.
 - **Automated releases**: Use `release-plz` with OIDC Trusted Publishing to crates.io (no long-lived `CARGO_REGISTRY_TOKEN`). Never manually edit `version` in `Cargo.toml` or `CHANGELOG.md`.
 - **Release artifacts**: Build with `cargo-auditable` and `--locked`; publish SHA-256 checksums, a CISA 2026-compliant SBOM, and SLSA build provenance attestations.
