@@ -116,8 +116,11 @@ fn workflow_exists(p: &Project) -> Outcome {
     } else {
         Outcome::fail_at(
             "No workflow runs on pull_request",
-            "Add .github/workflows/ci.yml that runs on `pull_request`.",
-            ".github/workflows",
+            format!(
+                "Add {}/ci.yml that runs on `pull_request`.",
+                p.workflow_dir().display()
+            ),
+            p.workflow_dir(),
             None,
         )
     }
@@ -335,16 +338,22 @@ fn text_has(p: &Project, needles: &[&str]) -> bool {
     needles.iter().any(|n| text.contains(n))
 }
 
-fn keyword_rule(ok: bool, message: &str, fix: &str) -> Outcome {
+fn keyword_rule(p: &Project, ok: bool, message: &str, fix: &str) -> Outcome {
     if ok {
         Outcome::Pass
     } else {
-        Outcome::fail_at(message, fix, ".github/workflows", None)
+        Outcome::fail_at(
+            message,
+            format!("{fix} See {}.", p.workflow_dir().display()),
+            p.workflow_dir(),
+            None,
+        )
     }
 }
 
 fn merge_group(p: &Project) -> Outcome {
     keyword_rule(
+        p,
         has_trigger(p, "merge_group"),
         "No workflow has the merge_group trigger",
         "Add `merge_group:` to the `on:` key of the CI workflow.",
@@ -353,6 +362,7 @@ fn merge_group(p: &Project) -> Outcome {
 
 fn scheduled(p: &Project) -> Outcome {
     keyword_rule(
+        p,
         has_trigger(p, "schedule"),
         "No workflow has a schedule trigger",
         "Add a weekly `schedule:` trigger with a cron value.",
@@ -361,6 +371,7 @@ fn scheduled(p: &Project) -> Outcome {
 
 fn msrv_job(p: &Project) -> Outcome {
     keyword_rule(
+        p,
         text_has(p, &["msrv"]),
         "No CI job checks the MSRV",
         "Add an `msrv` job that runs tests on the `rust-version` toolchain.",
@@ -369,6 +380,7 @@ fn msrv_job(p: &Project) -> Outcome {
 
 fn semver_checks(p: &Project) -> Outcome {
     keyword_rule(
+        p,
         text_has(p, &["semver-checks"]),
         "No CI job runs cargo-semver-checks",
         "Add a job that runs `cargo semver-checks`.",
@@ -381,6 +393,7 @@ fn pr_title(p: &Project) -> Outcome {
         .iter()
         .any(|w| w.path.to_string_lossy().contains("pr-title"));
     keyword_rule(
+        p,
         by_name || text_has(p, &["pr-title", "action-semantic-pull-request"]),
         "No workflow checks the pull request title",
         "Add a pr-title workflow that enforces Conventional Commits.",
@@ -402,6 +415,37 @@ mod tests {
         let files = wf(body);
         let refs: Vec<(&str, &str)> = files.iter().map(|(p, t)| (*p, t.as_str())).collect();
         project(&refs)
+    }
+
+    #[test]
+    fn nested_workflow_findings_point_to_repository_directory() {
+        let (d, _) = project(&[
+            (
+                "crates/demo/Cargo.toml",
+                "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+            ),
+            (".github/workflows/ci.yml", "on: push\njobs: {}\n"),
+        ]);
+        let p = Project::load(&d.path().join("crates/demo"), None).unwrap();
+        for outcome in [
+            workflow_exists(&p),
+            merge_group(&p),
+            scheduled(&p),
+            msrv_job(&p),
+            semver_checks(&p),
+            pr_title(&p),
+        ] {
+            match outcome {
+                Outcome::Fail { path, fix, .. } => {
+                    assert_eq!(
+                        path.unwrap(),
+                        std::path::PathBuf::from("../../.github/workflows")
+                    );
+                    assert!(fix.contains("../../.github/workflows"), "{fix}");
+                }
+                other => panic!("expected failure: {other:?}"),
+            }
+        }
     }
 
     #[test]

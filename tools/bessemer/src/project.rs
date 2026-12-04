@@ -177,6 +177,10 @@ impl Project {
         repository_root(&self.root)
     }
 
+    pub(crate) fn workflow_dir(&self) -> PathBuf {
+        relative_repo_prefix(&self.root, &self.repo_root()).join(".github/workflows")
+    }
+
     /// The root manifest and every member manifest, with their relative paths.
     #[must_use]
     pub fn all_manifests(&self) -> Vec<(PathBuf, &toml::Table)> {
