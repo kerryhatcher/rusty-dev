@@ -284,9 +284,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = load_config()?;
     let listener = std::net::TcpListener::bind(config.addr)?;
 
-    // 2. Drop capabilities if the process has any.
-    caps::clear(None, caps::CapSet::Effective)?;
-    caps::clear(None, caps::CapSet::Permitted)?;
+    // 2. Drop capabilities if the process has any. `caps::clear` calls
+    //    `capset`, which a unit with `SystemCallFilter=~@privileged` blocks.
+    if !caps::read(None, caps::CapSet::Permitted)?.is_empty() {
+        caps::clear(None, caps::CapSet::Effective)?;
+        caps::clear(None, caps::CapSet::Permitted)?;
+    }
 
     // 3. no_new_privs.
     rustix::thread::set_no_new_privs(true)?;
@@ -354,8 +357,22 @@ fn landlock_is_fully_enforced() {
 
 GitHub-hosted runners can have a kernel with an old Landlock ABI. Do the
 `FullyEnforced` test in a VM with a kernel that supports your pinned ABI. Do a
-second test in a VM with the oldest kernel that you support. In that test,
-assert the expected `PartiallyEnforced` status. Refer to [CI/CD](ci-cd.md).
+second test in a VM with the oldest kernel that you support. In that test, use
+the production level, `CompatLevel::BestEffort`, and assert the expected
+`PartiallyEnforced` status. `HardRequirement` returns an error on that kernel.
+Also assert that `apply_landlock` returns an error on a kernel before ABI 4,
+because the example makes network denial a hard requirement. Refer to
+[CI/CD](ci-cd.md).
+
+```rust
+#[test]
+fn landlock_is_partially_enforced_on_oldest_kernel() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let status = apply_landlock(dir.path(), CompatLevel::BestEffort)
+        .expect("apply landlock");
+    assert_eq!(status, RulesetStatus::PartiallyEnforced);
+}
+```
 
 ## Packaged confinement
 
@@ -409,6 +426,10 @@ SystemCallErrorNumber=EPERM
 [Install]
 WantedBy=multi-user.target
 ```
+
+`SystemCallFilter=~@privileged` blocks `capset`. Under this unit, do not call
+`caps::clear` unconditionally. The unit already removes all capabilities with
+`CapabilityBoundingSet=`.
 
 Change the unit for the service:
 

@@ -158,7 +158,10 @@ Do not use `cargo-aur` or `cargo-rpm`. These tools are not maintained.
 
 This `cargo-deb` example installs the binary, a `man` page, completions, and a
 systemd unit. `cargo-deb` adds the systemd scripts only when you also set
-`maintainer-scripts`. The directory can be empty.
+`maintainer-scripts`. Put the unit file in that directory with the name
+`<unit-name>.service`, for example `debian/my-service.service`. If the unit is
+in a different directory, set `unit-scripts` to that directory. Refer to the
+[`cargo-deb` systemd documentation](https://github.com/kornelski/cargo-deb/blob/main/systemd.md).
 
 ```toml
 [package.metadata.deb]
@@ -271,9 +274,13 @@ these items in each package.
 | Configuration | `/etc/my-service/` | `cargo-deb` marks files in `/etc` as conffiles. Use `config = "noreplace"` in `cargo-generate-rpm`. |
 | MAC policy | `<pkg>-selinux` subpackage, `/etc/apparmor.d/` | Refer to the list after this table. |
 
-Harden each systemd unit. This example is a start point.
+Harden each systemd unit. This example is a start point. The `[Install]`
+section is necessary. Without it, `enable = true` cannot enable the unit at boot.
 
 ```ini
+[Unit]
+Description=My service
+
 [Service]
 ExecStart=/usr/bin/my-service
 DynamicUser=yes
@@ -285,6 +292,9 @@ PrivateDevices=yes
 CapabilityBoundingSet=
 SystemCallFilter=@system-service
 StateDirectory=my-service
+
+[Install]
+WantedBy=multi-user.target
 ```
 
 Check the unit in CI. The job fails if the exposure score is more than the
@@ -294,8 +304,13 @@ threshold.
 systemd-analyze security --offline=yes --threshold=3 debian/my-service.service
 ```
 
-For a binary that needs one privilege, set a file capability with the `caps`
-field in `cargo-generate-rpm`. Do not use setuid.
+For a command that a user starts and that needs one privilege, set a file
+capability with the `caps` field in `cargo-generate-rpm`. Do not use setuid.
+A file capability has no effect in a unit with `NoNewPrivileges=yes` or an
+empty `CapabilityBoundingSet=`. For a service, set the capability in the unit
+with `AmbientCapabilities=` and add the same capability to
+`CapabilityBoundingSet=`. Refer to
+[systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html).
 
 For mandatory access control (MAC) policy, use these patterns:
 
@@ -312,7 +327,9 @@ For mandatory access control (MAC) policy, use these patterns:
   `/etc/apparmor.d/`. Copy the Debian
   [`postinst`](https://sources.debian.org/src/apparmor/5.0.2-8/debian/debhelper/postinst-apparmor/)
   and [`postrm`](https://sources.debian.org/src/apparmor/5.0.2-8/debian/debhelper/postrm-apparmor/)
-  fragments into your scripts above `#DEBHELPER#`.
+  fragments into your scripts above `#DEBHELPER#`. In both fragments, replace
+  `#PROFILE#` with the profile file name. `cargo-deb` replaces only
+  `#DEBHELPER#`.
 
 On Ubuntu, a binary that makes user namespaces needs an AppArmor profile with
 the `userns,` rule. Only a package that root installs can supply this profile.
@@ -457,8 +474,11 @@ from `apple-codesign`. Use an App Store Connect API key.
 ```bash
 rcodesign sign --p12-file developer-id.p12 --p12-password-file p12-password.txt \
   --for-notarization MyApp.app
-rcodesign notary-submit --api-key-file asc-key.json --staple MyApp.dmg
+rcodesign notary-submit --api-key-file asc-key.json --staple MyApp.app
 ```
+
+This example notarizes and staples the signed `.app`. To ship a `.dmg`, make
+the `.dmg` from the stapled `.app`, sign it, and then submit the `.dmg`.
 
 The last `rcodesign` release is from November 2024. Pin it, and keep a macOS
 runner with `codesign` and `notarytool` as a fallback.
@@ -659,7 +679,7 @@ a non-root user. For application settings, refer to
 |--------|------------|-------------------------|
 | glibc | `gcr.io/distroless/cc-debian13:nonroot` | About 10.7 MB |
 | Static musl | `gcr.io/distroless/static-debian13:nonroot` | About 0.9 MB |
-| Static musl | `scratch` | 0 MB |
+| Static musl | `scratch` | 0 MB. Has no CA certificates or `/etc/passwd`. Copy a CA bundle into the image if the binary makes outbound TLS connections. |
 
 `debian:trixie-slim` is about 30 MB and gives scanners more advisories to
 triage.
@@ -785,13 +805,18 @@ the `release` environment. Do not put the token on the command line.
           RELEASES: ${{ needs.release.outputs.releases }}
           BASE: https://github.com/${{ github.repository }}/releases/download
         run: |
-          version=$(jq -er '.[0].version' <<< "$RELEASES")
+          # Select the entry for this package. A workspace release can contain
+          # entries for other packages.
+          entry=$(jq -ec '.[] | select(.package_name == "my-tool")' <<< "$RELEASES") || exit 0
+          version=$(jq -er '.version' <<< "$entry")
+          tag=$(jq -er '.tag' <<< "$entry")
           komac update Example.MyTool --version "$version" --submit \
-            --urls "$BASE/v$version/my-tool-x86_64-pc-windows-msvc.zip" \
-                   "$BASE/v$version/my-tool-aarch64-pc-windows-msvc.zip"
+            --urls "$BASE/$tag/my-tool-x86_64-pc-windows-msvc.zip" \
+                   "$BASE/$tag/my-tool-aarch64-pc-windows-msvc.zip"
 ```
 
-Do the first winget submission manually.
+If the release does not contain `my-tool`, the step stops without a
+submission. Do the first winget submission manually.
 
 ### `dist` installers with `release-plz` drafts
 
@@ -825,12 +850,21 @@ uses this configuration with `git_release_draft = true` in
    the default `GITHUB_TOKEN` does not start the `dist` workflow. The
    `release` job in [The release workflow](releases.md#the-release-workflow-githubworkflowsreleaseyml)
    already uses an App token.
-3. Make sure that the SBOM and packaging uploads finish before `dist` removes
-   the draft flag. Run them as `dist` custom jobs.
+3. **Use one publication step.** The `dist` workflow starts from the tag, so
+   it runs separately from the `release-plz` workflow. A `needs` list in one
+   workflow cannot wait for a job in the other. Remove `publish-release` from
+   the `release-plz` workflow, and let `dist` remove the draft flag.
+4. Move the binary builds, SBOMs, checksums, attestations, and packaging jobs
+   into the `dist` workflow as
+   [custom jobs](https://axodotdev.github.io/cargo-dist/book/ci/customizing.html):
+   `local-artifacts-jobs`, `global-artifacts-jobs`, or `host-jobs`. `dist`
+   runs these jobs before it publishes.
+5. Run the `distribute` jobs, such as winget, as `post-announce-jobs`.
 
-> **Caution.** `dist` and `publish-release` both remove the draft flag. If
-> `dist` publishes the release first, later uploads fail. If you cannot make
-> the job order correct, do not use `dist`.
+> **Caution.** If a job in one workflow uploads files while a job in the other
+> workflow publishes the release, the uploads can fail because a published
+> release is immutable. If you cannot put all uploads in one workflow, do not
+> use `dist`.
 
 ## Further reading
 
