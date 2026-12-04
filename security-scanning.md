@@ -100,8 +100,7 @@ geiger:
   examined the code. Examine unexpected increases after a dependency change.
 - `cargo-geiger` has many dependencies. New Rust syntax can make a scanner update necessary.
   For a smaller syntax scanner, use
-  [`cargo-issafe`](https://crates.io/crates/cargo-issafe) or
-  [`cargo-trust`](https://github.com/JumpiiX/cargo-trust).
+  [`cargo-issafe`](https://crates.io/crates/cargo-issafe).
 - For call-graph analysis of `unsafe`, filesystem, and network operations,
   you can use [`cargo-scan`](https://github.com/PLSysSec/cargo-scan).
 
