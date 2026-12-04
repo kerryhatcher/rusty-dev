@@ -43,7 +43,7 @@ pub fn rules() -> Vec<FnRule> {
 const SKIP_NO_WORKFLOWS: &str = "no workflow files";
 
 /// Names of the triggers in the `on:` key. YAML 1.1 parsers can read `on` as `true`.
-fn triggers(w: &Workflow) -> Vec<String> {
+pub(super) fn triggers(w: &Workflow) -> Vec<String> {
     let Value::Mapping(map) = &w.doc else {
         return Vec::new();
     };

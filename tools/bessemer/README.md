@@ -248,7 +248,7 @@ The tool reaches level N when every rule of levels 1 to N passes.
 | L3 | Enterprise | Provable releases and clear ownership | `cargo-vet`, [Trusted Publishing, SBOM, and provenance](https://github.com/kerryhatcher/rusty-dev/blob/main/releases.md), [`CODEOWNERS`](https://github.com/kerryhatcher/rusty-dev/blob/main/governance.md) |
 
 <details>
-<summary>All 48 rules by area</summary>
+<summary>All 51 rules by area</summary>
 
 | Area | Rules | Checks |
 |------|-------|--------|
@@ -258,7 +258,7 @@ The tool reaches level N when every rule of levels 1 to N passes.
 | `supply-chain` | 5 | `deny.toml`, minimum publish age, Dependabot, audit in CI, `cargo-vet` |
 | `governance` | 4 | `SECURITY.md`, license files, `CODEOWNERS` |
 | `release` | 4 | release-plz, Trusted Publishing, provenance, SBOM |
-| `testing` | 2 | Tests exist, `cargo-nextest` |
+| `testing` | 5 | Tests, `cargo-nextest`, coverage, property tests, mutation testing |
 | `local-dev` | 3 | `justfile`, `.gitignore`, `AGENTS.md` |
 | `cli`, `gui`, `wasm`, `web-api`, `embedded` | 10 | Rules for one project type only |
 

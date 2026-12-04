@@ -109,7 +109,7 @@ impl Project {
         let manifest = read_toml(root, "Cargo.toml", &mut errors);
         let members = manifest
             .as_ref()
-            .map(|m| load_members(root, m, &mut errors))
+            .map(|m| load_project_members(root, m, &mut errors))
             .unwrap_or_default();
         let toolchain = read_toml(root, "rust-toolchain.toml", &mut errors);
         let cargo_config = read_toml(root, ".cargo/config.toml", &mut errors);
@@ -589,6 +589,92 @@ fn workspace_contains(root: &Path, manifest: &toml::Table, wanted: &Path) -> boo
         }
     }
     false
+}
+
+// Keep the scanned crate as the project root while including its owning workspace.
+fn load_project_members(
+    root: &Path,
+    manifest: &toml::Table,
+    errors: &mut Vec<(PathBuf, String)>,
+) -> Vec<Member> {
+    if manifest.contains_key("workspace") {
+        return load_members(root, manifest, errors);
+    }
+    let absolute = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let explicit = manifest
+        .get("package")
+        .and_then(|p| p.get("workspace"))
+        .and_then(toml::Value::as_str);
+    let candidates: Vec<PathBuf> = if let Some(path) = explicit {
+        vec![absolute.join(path)]
+    } else {
+        absolute
+            .ancestors()
+            .skip(1)
+            .map(Path::to_path_buf)
+            .collect()
+    };
+    for candidate in candidates {
+        let candidate = fs::canonicalize(&candidate).unwrap_or(candidate);
+        let Some(ws) = read_small_text(&candidate.join("Cargo.toml"))
+            .and_then(|s| s.parse::<toml::Table>().ok())
+        else {
+            continue;
+        };
+        let Some(workspace) = ws.get("workspace") else {
+            continue;
+        };
+        if explicit.is_none() {
+            let Ok(relative) = absolute.strip_prefix(&candidate) else {
+                continue;
+            };
+            if workspace_excludes(workspace, relative) {
+                continue;
+            }
+            if !workspace_contains(&candidate, &ws, relative) {
+                break;
+            }
+        }
+        let Some(common) = absolute.ancestors().find(|a| candidate.starts_with(a)) else {
+            continue;
+        };
+        let Ok(from_common) = absolute.strip_prefix(common) else {
+            continue;
+        };
+        let Ok(to_workspace) = candidate.strip_prefix(common) else {
+            continue;
+        };
+        let prefix: PathBuf = from_common
+            .components()
+            .map(|_| std::ffi::OsStr::new(".."))
+            .chain(
+                to_workspace
+                    .components()
+                    .map(std::path::Component::as_os_str),
+            )
+            .collect();
+        let mut ws_errors = Vec::new();
+        let mut members = load_members(&candidate, &ws, &mut ws_errors);
+        if ws.contains_key("package") {
+            members.push(Member {
+                dir: PathBuf::new(),
+                manifest: ws,
+            });
+        }
+        errors.extend(
+            ws_errors
+                .into_iter()
+                .map(|(path, error)| (prefix.join(path), error)),
+        );
+        members.retain(|m| {
+            fs::canonicalize(candidate.join(&m.dir)).ok().as_deref() != Some(absolute.as_path())
+        });
+        for member in &mut members {
+            member.dir = prefix.join(&member.dir);
+        }
+        return members;
+    }
+    Vec::new()
 }
 
 fn load_members(

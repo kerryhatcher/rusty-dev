@@ -12,6 +12,14 @@ pub fn rules() -> Vec<FnRule> {
     vec![
         FnRule::new("testing/tests-dir", Tier::L1, "testing.md", tests_dir),
         FnRule::new("testing/nextest", Tier::L2, "testing.md", nextest),
+        FnRule::new("testing/coverage", Tier::L2, "testing.md", coverage),
+        FnRule::new(
+            "testing/property-tests",
+            Tier::L3,
+            "testing.md",
+            property_tests,
+        ),
+        FnRule::new("testing/mutation", Tier::L3, "testing.md", mutation),
     ]
 }
 
@@ -27,6 +35,53 @@ fn nextest(p: &Project) -> Outcome {
         just.contains("nextest") || p.workflow_text().contains("nextest"),
         "cargo-nextest is not used",
         "Run tests with `cargo nextest run --locked` in the justfile and CI.",
+    )
+}
+
+fn justfile(p: &Project) -> String {
+    p.read("justfile")
+        .or_else(|| p.read("Justfile"))
+        .unwrap_or_default()
+}
+
+fn coverage(p: &Project) -> Outcome {
+    check(
+        justfile(p).contains("cargo llvm-cov") || p.workflow_text().contains("cargo llvm-cov"),
+        "cargo-llvm-cov is not used",
+        "Run `cargo llvm-cov nextest --locked` in CI.",
+    )
+}
+
+fn property_tests(p: &Project) -> Outcome {
+    let found = p.all_manifests().iter().any(|(_, m)| {
+        m.get("dev-dependencies")
+            .and_then(toml::Value::as_table)
+            .is_some_and(|d| d.contains_key("proptest"))
+            || m.get("target")
+                .and_then(toml::Value::as_table)
+                .is_some_and(|targets| {
+                    targets.values().any(|t| {
+                        t.get("dev-dependencies")
+                            .and_then(toml::Value::as_table)
+                            .is_some_and(|d| d.contains_key("proptest"))
+                    })
+                })
+    });
+    check(
+        found,
+        "proptest is not a dev-dependency",
+        "Add `proptest` to a member's dev-dependencies.",
+    )
+}
+
+fn mutation(p: &Project) -> Outcome {
+    let scheduled = p.workflows.iter().any(|w| {
+        super::ci::triggers(w).iter().any(|t| t == "schedule") && w.text.contains("cargo mutants")
+    });
+    check(
+        p.exists(".cargo/mutants.toml") || justfile(p).contains("cargo mutants") || scheduled,
+        "cargo-mutants is not configured",
+        "Run `cargo mutants` in a justfile or scheduled workflow, or add `.cargo/mutants.toml`.",
     )
 }
 
@@ -125,6 +180,45 @@ mod tests {
                 &[],
             ),
             (
+                "coverage-just",
+                coverage,
+                &[("justfile", "cargo llvm-cov nextest")],
+                &[],
+            ),
+            (
+                "coverage-ci",
+                coverage,
+                &[(".github/workflows/a.yml", "run: cargo llvm-cov report")],
+                &[("justfile", "cargo test")],
+            ),
+            (
+                "property",
+                property_tests,
+                &[("Cargo.toml", "[dev-dependencies]\nproptest = \"1\"")],
+                &[("Cargo.toml", "[dependencies]\nproptest = \"1\"")],
+            ),
+            (
+                "mutation-just",
+                mutation,
+                &[("justfile", "cargo mutants")],
+                &[(".gitignore", "**/mutants.out*/")],
+            ),
+            (
+                "mutation-config",
+                mutation,
+                &[(".cargo/mutants.toml", "")],
+                &[],
+            ),
+            (
+                "mutation-ci",
+                mutation,
+                &[(
+                    ".github/workflows/a.yml",
+                    "on: [schedule]\njobs:\n  test:\n    steps:\n      - run: cargo mutants\n",
+                )],
+                &[(".github/workflows/a.yml", "on: [push]\nrun: cargo mutants")],
+            ),
+            (
                 "tests-dir",
                 tests_dir,
                 &[("tests/a.rs", "")],
@@ -147,6 +241,46 @@ mod tests {
             ("a/src/lib.rs", "#[test]\nfn t() {}"),
         ]);
         assert!(passes(&tests_dir(&p)));
+    }
+
+    #[test]
+    fn property_tests_find_sibling_from_member_but_not_excluded_crates() {
+        let (d, _) = project(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"crates/excluded\"]\n",
+            ),
+            ("crates/a/Cargo.toml", "[package]\nname = \"a\"\n"),
+            (
+                "crates/b/Cargo.toml",
+                "[package]\nname = \"b\"\n[dev-dependencies]\nproptest = \"1\"\n",
+            ),
+            (
+                "crates/excluded/Cargo.toml",
+                "[package]\nname = \"excluded\"\n",
+            ),
+        ]);
+        let member = Project::load(&d.path().join("crates/a"), None).unwrap();
+        assert!(passes(&property_tests(&member)));
+        let excluded = Project::load(&d.path().join("crates/excluded"), None).unwrap();
+        assert!(!passes(&property_tests(&excluded)));
+    }
+
+    #[test]
+    fn property_tests_find_explicit_workspace_from_external_member() {
+        let (d, _) = project(&[
+            ("Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\n"),
+            (
+                "a/Cargo.toml",
+                "[package]\nname = \"a\"\nworkspace = \"..\"\n",
+            ),
+            (
+                "b/Cargo.toml",
+                "[package]\nname = \"b\"\n[dev-dependencies]\nproptest = \"1\"\n",
+            ),
+        ]);
+        let member = Project::load(&d.path().join("a"), None).unwrap();
+        assert!(passes(&property_tests(&member)));
     }
 
     #[test]
