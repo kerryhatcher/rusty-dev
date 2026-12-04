@@ -46,8 +46,8 @@ trivy fs --scanners vuln,secret --exit-code 1 --skip-dirs target .
 | Component | Do not use | Known-good at the time of the advisory |
 |-----------|------------|----------------------------------------|
 | Trivy binary | `v0.69.4`, and `latest` during 2026-03-19 | `v0.69.2`, `v0.69.3`, or a later release |
-| Trivy container image | `0.69.4`, `0.69.5`, `0.69.6` (Docker Hub), and `latest` during the window | A tag from `v0.69.3` or earlier, or reference the image by digest |
-| `aquasecurity/trivy-action` | Any tag before `0.35.0` | `v0.35.0` or later, pinned by SHA |
+| Trivy container image | `0.69.4` on GHCR, ECR Public and Docker Hub; `0.69.5` and `0.69.6` on Docker Hub only; and `latest` during the window | A tag from `v0.69.3` or earlier. If you pin by digest, take the digest from a verified clean tag, because a digest alone does not show that the image is clean. Verify it with `cosign verify`. |
+| `aquasecurity/trivy-action` | Any tag before `0.35.0`, and a SHA from before 2025-04-09 (that commit calls `setup-trivy` by tag, which was malicious during its window) | `v0.35.0` or later, pinned by SHA |
 | `aquasecurity/setup-trivy` | Any tag before `v0.2.6` | `v0.2.6` or later, pinned by SHA |
 
 Pin the binary in `version:` to an exact release. Never use `latest`. When you
