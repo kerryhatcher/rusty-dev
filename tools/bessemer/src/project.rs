@@ -750,6 +750,7 @@ fn add_implicit_members(
     errors: &mut Vec<(PathBuf, String)>,
 ) {
     let ws = Some(root_manifest);
+    let workspace = root_manifest.get("workspace");
     let mut queue: Vec<(PathBuf, Vec<PathBuf>)> = vec![(
         PathBuf::new(),
         path_dependencies(root_manifest, Path::new(""), ws),
@@ -761,8 +762,10 @@ fn add_implicit_members(
     );
     while let Some((_, deps)) = queue.pop() {
         for dir in deps {
+            // Cargo excludes everything under an excluded path, not only that directory.
             if dir.as_os_str().is_empty()
                 || excluded.contains(&dir)
+                || workspace.is_some_and(|w| workspace_excludes(w, &dir))
                 || members.iter().any(|m| m.dir == dir)
             {
                 continue;

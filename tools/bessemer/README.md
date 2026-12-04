@@ -24,10 +24,10 @@ bessemer  tests/fixtures/good-l3  (type: library)
 Level reached: 3 of 3   Target: 3   Gate: PASSED
 
   L1 Baseline    ██████████  11/11  100%
-  L2 Hardened    ██████████  14/14  100%
-  L3 Enterprise  ██████████  10/10  100%
+  L2 Hardened    ██████████  15/15  100%
+  L3 Enterprise  ██████████  12/12  100%
 
-Summary: 35 passed, 0 failed (0 error, 0 warn, 0 info), 3 skipped, 0 exempt
+Summary: 38 passed, 0 failed (0 error, 0 warn, 0 info), 3 skipped, 0 exempt
 ```
 
 ```text
@@ -36,8 +36,8 @@ bessemer  tests/fixtures/bad-l0  (type: library)
 Level reached: 0 of 3   Target: 2   Gate: FAILED
 
   L1 Baseline    ░░░░░░░░░░  0/11  0%
-  L2 Hardened    ░░░░░░░░░░  0/10  0%
-  L3 Enterprise  ░░░░░░░░░░  0/10  0%
+  L2 Hardened    ░░░░░░░░░░  0/11  0%
+  L3 Enterprise  ░░░░░░░░░░  0/12  0%
 
 L1 Baseline
   ✗ error cargo/edition-2024
@@ -54,7 +54,7 @@ second shows one of its findings.</sub>
 ## ✨ Features
 
 - **📏 One honest number** — three maturity levels (Baseline, Hardened,
-  Enterprise) from 48 rules, with a score for each level.
+  Enterprise) from 51 rules, with a score for each level.
 - **🔌 Offline and repeatable** — reads files only. It never runs `cargo` or
   any other program, and it never uses the network. The same files give the
   same report.

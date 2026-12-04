@@ -44,35 +44,70 @@ fn justfile(p: &Project) -> String {
         .unwrap_or_default()
 }
 
-fn active_command(text: &str, command: &str) -> bool {
-    text.lines()
-        .any(|line| line.split('#').next().unwrap_or_default().contains(command))
+/// True when the justfile runs `cargo <subcommand>` as a command.
+fn justfile_runs(p: &Project, subcommand: &str) -> bool {
+    super::ci::runs_cargo(&justfile(p), subcommand)
 }
 
-fn workflow_command(value: &serde_yaml_ng::Value, command: &str) -> bool {
-    match value {
-        serde_yaml_ng::Value::Mapping(map) => map.iter().any(|(key, value)| {
-            if key.as_str() == Some("run") {
-                value
-                    .as_str()
-                    .is_some_and(|run| active_command(run, command))
-            } else {
-                workflow_command(value, command)
-            }
-        }),
-        serde_yaml_ng::Value::Sequence(values) => {
-            values.iter().any(|v| workflow_command(v, command))
-        }
-        _ => false,
+/// True when an `if:` value is literally false, or, for a scheduled run, compares the
+/// event name with an event other than `schedule`. Other expressions might be true.
+fn condition_excludes(cond: Option<&serde_yaml_ng::Value>, scheduled: bool) -> bool {
+    let Some(cond) = cond else { return false };
+    if cond.as_bool() == Some(false) {
+        return true;
     }
+    let Some(text) = cond.as_str() else {
+        return false;
+    };
+    let expr = text
+        .trim()
+        .trim_start_matches("${{")
+        .trim_end_matches("}}")
+        .trim();
+    if expr == "false" {
+        return true;
+    }
+    if !scheduled {
+        return false;
+    }
+    let unquote = |v: &str| v.trim().trim_matches(['\'', '"']).to_string();
+    if let Some(event) = expr.strip_prefix("github.event_name == ") {
+        return unquote(event) != "schedule";
+    }
+    expr.strip_prefix("github.event_name != ")
+        .is_some_and(|event| unquote(event) == "schedule")
+}
+
+/// True when a step that runs `cargo <subcommand>` is not disabled. Jobs and steps with a
+/// disabled `if:` do not count. With `scheduled`, neither do those limited to another event.
+fn workflow_runs(w: &crate::project::Workflow, subcommand: &str, scheduled: bool) -> bool {
+    let Some(jobs) = w.doc.get("jobs").and_then(serde_yaml_ng::Value::as_mapping) else {
+        return false;
+    };
+    jobs.values().any(|job| {
+        if condition_excludes(job.get("if"), scheduled) {
+            return false;
+        }
+        job.get("steps")
+            .and_then(serde_yaml_ng::Value::as_sequence)
+            .is_some_and(|steps| {
+                steps.iter().any(|step| {
+                    !condition_excludes(step.get("if"), scheduled)
+                        && step
+                            .get("run")
+                            .and_then(serde_yaml_ng::Value::as_str)
+                            .is_some_and(|run| super::ci::runs_cargo(run, subcommand))
+                })
+            })
+    })
 }
 
 fn coverage(p: &Project) -> Outcome {
     check(
-        active_command(&justfile(p), "cargo llvm-cov")
+        justfile_runs(p, "llvm-cov")
             || p.workflows
                 .iter()
-                .any(|w| workflow_command(&w.doc, "cargo llvm-cov")),
+                .any(|w| workflow_runs(w, "llvm-cov", false)),
         "cargo-llvm-cov is not used",
         "Run `cargo llvm-cov nextest --locked` in CI.",
     )
@@ -128,13 +163,10 @@ fn property_tests(p: &Project) -> Outcome {
 
 fn mutation(p: &Project) -> Outcome {
     let scheduled = p.workflows.iter().any(|w| {
-        super::ci::triggers(w).iter().any(|t| t == "schedule")
-            && workflow_command(&w.doc, "cargo mutants")
+        super::ci::triggers(w).iter().any(|t| t == "schedule") && workflow_runs(w, "mutants", true)
     });
     check(
-        p.exists(".cargo/mutants.toml")
-            || active_command(&justfile(p), "cargo mutants")
-            || scheduled,
+        p.exists(".cargo/mutants.toml") || justfile_runs(p, "mutants") || scheduled,
         "cargo-mutants is not configured",
         "Run `cargo mutants` in a justfile or scheduled workflow, or add `.cargo/mutants.toml`.",
     )
@@ -243,7 +275,10 @@ mod tests {
             (
                 "coverage-ci",
                 coverage,
-                &[(".github/workflows/a.yml", "run: cargo llvm-cov report")],
+                &[(
+                    ".github/workflows/a.yml",
+                    "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo llvm-cov report\n",
+                )],
                 &[("justfile", "cargo test")],
             ),
             (
@@ -271,7 +306,10 @@ mod tests {
                     ".github/workflows/a.yml",
                     "on:\n  schedule:\n    - cron: '0 0 * * 1'\njobs:\n  test:\n    steps:\n      - run: cargo mutants\n",
                 )],
-                &[(".github/workflows/a.yml", "on: [push]\nrun: cargo mutants")],
+                &[(
+                    ".github/workflows/a.yml",
+                    "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo mutants\n",
+                )],
             ),
             (
                 "tests-dir",
@@ -391,6 +429,105 @@ mod tests {
             assert!(!passes(&coverage(&p)));
             assert!(!passes(&mutation(&p)));
         }
+    }
+
+    const SCHEDULE: &str = "on:\n  schedule:\n    - cron: '0 0 * * 1'\n  workflow_dispatch:\n";
+
+    fn workflow(steps: &str) -> String {
+        format!("{SCHEDULE}jobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n{steps}")
+    }
+
+    #[test]
+    fn text_that_only_mentions_commands_does_not_pass_testing_controls() {
+        let echoes = workflow(
+            "      - run: echo \"cargo llvm-cov\"\n      - run: echo \"cargo mutants\"\n      - run: echo 'x; cargo llvm-cov' && echo \"a | cargo mutants\"\n",
+        );
+        for files in [
+            vec![(
+                "justfile",
+                "help:\n  @echo \"Run cargo llvm-cov nextest for coverage and cargo mutants for mutation testing\"\n",
+            )],
+            vec![(
+                "justfile",
+                "help:\n  echo 'x; cargo llvm-cov' && echo \"a | cargo mutants\"\n  printf '%s' cargo-llvm-cov cargo-mutants\n",
+            )],
+            vec![(".github/workflows/a.yml", echoes.as_str())],
+        ] {
+            let (_d, p) = project(&files);
+            assert!(!passes(&coverage(&p)), "{files:?}");
+            assert!(!passes(&mutation(&p)), "{files:?}");
+        }
+    }
+
+    #[test]
+    fn real_commands_pass_testing_controls() {
+        let ci = workflow(
+            "      - run: |\n          cargo llvm-cov nextest --locked\n      - run: cargo +nightly mutants --in-diff git.diff\n",
+        );
+        for files in [
+            vec![(
+                "justfile",
+                "cov:\n  @cargo llvm-cov nextest --locked\nmut:\n  -cargo +nightly mutants --in-diff x\n",
+            )],
+            vec![(".github/workflows/a.yml", ci.as_str())],
+        ] {
+            let (_d, p) = project(&files);
+            assert!(passes(&coverage(&p)), "{files:?}");
+            assert!(passes(&mutation(&p)), "{files:?}");
+        }
+    }
+
+    #[test]
+    fn disabled_or_unscheduled_steps_do_not_pass_testing_controls() {
+        let off = workflow(
+            "      - if: false\n        run: cargo llvm-cov\n      - if: ${{ false }}\n        run: cargo mutants\n",
+        );
+        let job_off = format!(
+            "{SCHEDULE}jobs:\n  t:\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo llvm-cov\n      - run: cargo mutants\n"
+        );
+        let dispatch = workflow(
+            "      - if: github.event_name == 'workflow_dispatch'\n        run: cargo mutants\n",
+        );
+        let not_scheduled = workflow(
+            "      - if: ${{ github.event_name != 'schedule' }}\n        run: cargo mutants\n",
+        );
+        for text in [&off, &job_off] {
+            let (_d, p) = project(&[(".github/workflows/a.yml", text)]);
+            assert!(!passes(&coverage(&p)), "{text}");
+            assert!(!passes(&mutation(&p)), "{text}");
+        }
+        for text in [&dispatch, &not_scheduled] {
+            let (_d, p) = project(&[(".github/workflows/a.yml", text)]);
+            assert!(!passes(&mutation(&p)), "{text}");
+        }
+        let on_schedule = workflow(
+            "      - if: ${{ github.event_name == 'schedule' }}\n        run: cargo mutants\n      - if: github.ref == 'refs/heads/main'\n        run: cargo llvm-cov\n",
+        );
+        let (_d, p) = project(&[(".github/workflows/a.yml", on_schedule.as_str())]);
+        assert!(passes(&mutation(&p)));
+        assert!(passes(&coverage(&p)));
+    }
+
+    #[test]
+    fn property_tests_ignore_path_dependencies_under_excluded_directories() {
+        let files = [
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"app\"]\nexclude = [\"vendor\"]\n",
+            ),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\n[dependencies]\nhelper = { path = \"../vendor/helper\" }\n",
+            ),
+            (
+                "vendor/helper/Cargo.toml",
+                "[package]\nname = \"helper\"\n[dev-dependencies]\nproptest = \"1\"\n",
+            ),
+        ];
+        let (d, root) = project(&files);
+        assert!(!passes(&property_tests(&root)));
+        let app = Project::load(&d.path().join("app"), None).unwrap();
+        assert!(!passes(&property_tests(&app)));
     }
 
     #[test]

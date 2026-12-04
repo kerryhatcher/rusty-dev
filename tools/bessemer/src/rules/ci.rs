@@ -174,6 +174,120 @@ fn segments(line: &str) -> Vec<String> {
 /// Cargo global options that take a separate value (`--color always`, `-Z flag`).
 const OPTIONS_WITH_VALUE: [&str; 4] = ["--color", "--config", "-Z", "-C"];
 
+/// Split a script into simple commands, each as its words with quotes removed.
+///
+/// Commands end at an unquoted `;`, `|`, `&`, or newline. An unquoted `#` that starts a
+/// word begins a comment. A backslash before a newline joins the lines. Text inside
+/// quotes stays in one word, so `echo "a; cargo test"` is one `echo` command.
+pub(super) fn shell_commands(script: &str) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut in_word = false;
+    let mut quote: Option<char> = None;
+    let mut chars = script.chars().peekable();
+    let end_word = |words: &mut Vec<String>, word: &mut String, in_word: &mut bool| {
+        if *in_word {
+            words.push(std::mem::take(word));
+            *in_word = false;
+        }
+    };
+    while let Some(ch) = chars.next() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            } else if ch == '\\'
+                && q == '"'
+                && chars.peek().is_some_and(|c| matches!(c, '"' | '\\'))
+            {
+                word.extend(chars.next());
+            } else {
+                word.push(ch);
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => {
+                quote = Some(ch);
+                in_word = true;
+            }
+            '\\' => match chars.next() {
+                Some('\n') | None => {}
+                Some(next) => {
+                    word.push(next);
+                    in_word = true;
+                }
+            },
+            '#' if !in_word => {
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        break;
+                    }
+                }
+                end_word(&mut words, &mut word, &mut in_word);
+                if !words.is_empty() {
+                    out.push(std::mem::take(&mut words));
+                }
+            }
+            ';' | '|' | '&' | '\n' => {
+                end_word(&mut words, &mut word, &mut in_word);
+                if !words.is_empty() {
+                    out.push(std::mem::take(&mut words));
+                }
+            }
+            c if c.is_whitespace() => end_word(&mut words, &mut word, &mut in_word),
+            c => {
+                word.push(c);
+                in_word = true;
+            }
+        }
+    }
+    end_word(&mut words, &mut word, &mut in_word);
+    if !words.is_empty() {
+        out.push(words);
+    }
+    out
+}
+
+/// The cargo subcommand that a simple command runs, such as `llvm-cov` for
+/// `RUSTFLAGS=x cargo +nightly llvm-cov nextest`. Leading `@` and `-` are just modifiers.
+pub(super) fn cargo_subcommand(words: &[String]) -> Option<&str> {
+    let mut tokens = words.iter().map(String::as_str);
+    let first = tokens
+        .by_ref()
+        .map(|t| t.trim_start_matches(['@', '-']))
+        .find(|t| !t.is_empty() && !is_env_assignment(t))?;
+    if first != "cargo" {
+        return None;
+    }
+    while let Some(t) = tokens.next() {
+        if t.starts_with('+') {
+            continue;
+        }
+        if t.starts_with('-') {
+            if OPTIONS_WITH_VALUE.contains(&t) {
+                tokens.next();
+            }
+            continue;
+        }
+        return Some(t);
+    }
+    None
+}
+
+fn is_env_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+/// True when a script runs `cargo <subcommand>` as an actual command.
+pub(super) fn runs_cargo(script: &str, subcommand: &str) -> bool {
+    shell_commands(script)
+        .iter()
+        .any(|words| cargo_subcommand(words) == Some(subcommand))
+}
+
 /// True when the command is a cargo build command without `--locked` or `--frozen`.
 fn needs_locked(cmd: &str) -> bool {
     let mut tokens = cmd.split_whitespace().skip_while(|t| t.contains('='));
@@ -404,6 +518,49 @@ fn pr_title(p: &Project) -> Outcome {
 
 #[cfg(test)]
 mod tests {
+    fn words(script: &str) -> Vec<Vec<String>> {
+        shell_commands(script)
+    }
+
+    #[test]
+    fn shell_commands_split_only_at_unquoted_separators() {
+        assert_eq!(
+            words("echo \"a; cargo test\" && cargo build | tee x\n# note\nls # tail"),
+            vec![
+                vec!["echo", "a; cargo test"],
+                vec!["cargo", "build"],
+                vec!["tee", "x"],
+                vec!["ls"],
+            ]
+        );
+        assert_eq!(
+            words("cargo \\\n  llvm-cov nextest"),
+            vec![vec!["cargo", "llvm-cov", "nextest"]]
+        );
+        assert_eq!(words("echo 'it'\"s\" # c"), vec![vec!["echo", "its"]]);
+    }
+
+    #[test]
+    fn cargo_subcommand_skips_env_toolchain_and_options() {
+        let sub = |s: &str| {
+            let cmds = words(s);
+            cmds.first()
+                .and_then(|w| cargo_subcommand(w))
+                .map(str::to_string)
+        };
+        assert_eq!(sub("cargo test").as_deref(), Some("test"));
+        assert_eq!(
+            sub("RUSTFLAGS=-Dwarnings cargo +nightly --color always mutants -j 2").as_deref(),
+            Some("mutants")
+        );
+        assert_eq!(sub("@cargo llvm-cov nextest").as_deref(), Some("llvm-cov"));
+        assert_eq!(sub("-cargo geiger").as_deref(), Some("geiger"));
+        assert_eq!(sub("echo cargo test"), None);
+        assert_eq!(sub("just cargo-test"), None);
+        assert!(runs_cargo("echo hi\ncargo mutants", "mutants"));
+        assert!(!runs_cargo("echo cargo mutants", "mutants"));
+    }
+
     use super::*;
     use crate::testutil::{failure, passes, project};
 
