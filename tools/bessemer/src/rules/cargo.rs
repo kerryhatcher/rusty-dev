@@ -150,9 +150,7 @@ fn forbid_unsafe(p: &Project) -> Outcome {
         "Add `[lints.rust] unsafe_code = \"forbid\"`.",
         |m, root| match lint_table(m, root, "rust").and_then(|t| t.get("unsafe_code")) {
             Some(v) => {
-                let level = v
-                    .as_str()
-                    .or_else(|| v.get("level").and_then(Value::as_str));
+                let level = lint_level(v);
                 if matches!(level, Some("forbid" | "deny")) {
                     Ok(())
                 } else {
@@ -170,10 +168,33 @@ fn lint_level(v: &Value) -> Option<&str> {
         .or_else(|| v.get("level").and_then(Value::as_str))
 }
 
+/// Clippy lint groups that can be configured in `[lints.clippy]`.
+const CLIPPY_GROUPS: &[&str] = &[
+    "all",
+    "cargo",
+    "complexity",
+    "correctness",
+    "nursery",
+    "pedantic",
+    "perf",
+    "restriction",
+    "style",
+    "suspicious",
+];
+
+/// Cargo uses priority zero when a lint entry does not set one.
+fn lint_priority(v: &Value) -> Option<i64> {
+    match v.as_table().and_then(|table| table.get("priority")) {
+        Some(priority) => priority.as_integer(),
+        None if v.is_str() || v.as_table().is_some() => Some(0),
+        None => None,
+    }
+}
+
 fn clippy_lints(p: &Project) -> Outcome {
     each_package(
         p,
-        "Add `all` and `pedantic` to [lints.clippy] with level `warn` and priority -1.",
+        "Add `all` and `pedantic` to [lints.clippy] with level `warn` and priority -1 when individual lints use the default priority 0; otherwise, set each group to a lower priority than every individual lint.",
         |m, root| {
             let t = lint_table(m, root, "clippy");
             let off: Vec<&str> = ["all", "pedantic"]
@@ -185,6 +206,40 @@ fn clippy_lints(p: &Project) -> Outcome {
                 })
                 .collect();
             if off.is_empty() {
+                let Some(table) = t else {
+                    return Ok(());
+                };
+                let individual: Vec<(&str, i64)> = table
+                    .iter()
+                    .filter(|(name, _)| !CLIPPY_GROUPS.contains(&name.as_str()))
+                    .filter_map(|(name, value)| {
+                        lint_priority(value).map(|priority| (name.as_str(), priority))
+                    })
+                    .collect();
+                let highest_individual = individual.iter().max_by_key(|(_, priority)| priority);
+                for group in CLIPPY_GROUPS {
+                    let Some(value) = table.get(*group) else {
+                        continue;
+                    };
+                    let Some(priority) = lint_priority(value) else {
+                        return Err(format!("clippy lint group {group} has an invalid priority"));
+                    };
+                    let individual_priority =
+                        highest_individual.map_or(0, |(_, priority)| *priority);
+                    if priority >= individual_priority {
+                        let detail = highest_individual.map_or_else(
+                            || {
+                                format!(
+                                    "the default individual lint priority {individual_priority}"
+                                )
+                            },
+                            |(name, value)| format!("individual lint {name} priority {value}"),
+                        );
+                        return Err(format!(
+                            "clippy lint group {group} priority {priority} must be lower than {detail}"
+                        ));
+                    }
+                }
                 Ok(())
             } else {
                 Err(format!(
@@ -422,12 +477,47 @@ mod tests {
         let (msg, _) = failure(&clippy_lints(&p));
         assert!(msg.contains("all") && msg.contains("pedantic"), "{msg}");
         let ok = format!(
-            "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = \"warn\"\n"
+            "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = {{ level = \"warn\", priority = -1 }}\n"
         );
         let (_d, p) = project(&[("Cargo.toml", &ok)]);
         assert!(passes(&clippy_lints(&p)));
-        let deny = format!("{PKG}[lints.clippy]\nall = \"deny\"\npedantic = \"forbid\"\n");
+        let deny = format!(
+            "{PKG}[lints.clippy]\nall = {{ level = \"deny\", priority = -1 }}\npedantic = {{ level = \"forbid\", priority = -1 }}\n"
+        );
         let (_d, p) = project(&[("Cargo.toml", &deny)]);
+        assert!(passes(&clippy_lints(&p)));
+    }
+
+    #[test]
+    fn clippy_lint_groups_need_lower_priority_than_individual_lints() {
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\nall = \"warn\"\npedantic = {{ level = \"warn\", priority = -1 }}\nmodule_name_repetitions = \"allow\"\n"
+            ),
+        )]);
+        let (msg, fix) = failure(&clippy_lints(&p));
+        assert!(msg.contains("all") && msg.contains("priority 0"), "{msg}");
+        assert!(fix.contains("priority -1"), "{fix}");
+
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = {{ level = \"warn\", priority = -1 }}\nmodule_name_repetitions = {{ level = \"allow\", priority = -2 }}\n"
+            ),
+        )]);
+        let msg = failure(&clippy_lints(&p)).0;
+        assert!(
+            msg.contains("all") && msg.contains("module_name_repetitions"),
+            "{msg}"
+        );
+
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -3 }}\npedantic = {{ level = \"warn\", priority = -3 }}\nnursery = {{ level = \"warn\", priority = -2 }}\nmodule_name_repetitions = \"allow\"\n"
+            ),
+        )]);
         assert!(passes(&clippy_lints(&p)));
     }
 
