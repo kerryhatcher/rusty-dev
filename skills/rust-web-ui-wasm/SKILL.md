@@ -27,7 +27,7 @@ Pin the `wasm32-unknown-unknown` target in `rust-toolchain.toml`:
 
 ```toml
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 targets = ["wasm32-unknown-unknown"]
 ```

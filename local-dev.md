@@ -163,7 +163,17 @@ cargo binstall -y just cargo-nextest cargo-semver-checks cargo-audit cargo-msrv 
 
 # To compile from source, use the lockfile from each tool's package.
 cargo install --locked just cargo-nextest cargo-semver-checks cargo-audit cargo-msrv cargo-deny cargo-vet zizmor cargo-geiger
-# trivy: https://trivy.dev/latest/getting-started/installation/
+# trivy: download a pinned release and verify it before you install it.
+#   https://trivy.dev/latest/getting-started/installation/
+#   Do not use v0.69.4 or "latest". Use cosign v3, or add --new-bundle-format
+#   with cosign v2.4 or later.
+#   V=0.76.2
+#   A="trivy_${V}_Linux-64bit.tar.gz"
+#   gh release download "v${V}" --repo aquasecurity/trivy --pattern "$A" --pattern "$A.sigstore.json"
+#   cosign verify-blob "$A" --bundle "$A.sigstore.json" \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+#     --certificate-identity "https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v${V}"
+#   tar -xzf "$A" trivy   # Install only this verified archive.
 ```
 
 ## The `.gitignore` file

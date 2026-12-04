@@ -28,7 +28,7 @@ Add the WebAssembly compilation target to your toolchain and to
 ```toml
 # rust-toolchain.toml
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 targets = ["wasm32-unknown-unknown"]
 ```
