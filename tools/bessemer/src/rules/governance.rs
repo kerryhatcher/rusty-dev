@@ -1,6 +1,6 @@
 //! Rules for governance files.
 
-use super::any_file;
+use super::repo_any_file;
 use crate::project::Project;
 use crate::rule::{FnRule, Outcome, Tier};
 
@@ -36,7 +36,7 @@ pub fn rules() -> Vec<FnRule> {
 }
 
 fn security_policy(p: &Project) -> Outcome {
-    any_file(
+    repo_any_file(
         p,
         &["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md"],
         "SECURITY.md is missing",
@@ -45,10 +45,12 @@ fn security_policy(p: &Project) -> Outcome {
 }
 
 fn license_present(p: &Project) -> Outcome {
-    let found = std::fs::read_dir(&p.root).is_ok_and(|rd| {
-        rd.filter_map(Result::ok).any(|e| {
-            let n = e.file_name().to_string_lossy().to_uppercase();
-            n.starts_with("LICENSE") || n.starts_with("LICENCE") || n.starts_with("COPYING")
+    let found = [&p.root, &p.repo_root()].iter().any(|root| {
+        std::fs::read_dir(root).is_ok_and(|rd| {
+            rd.filter_map(Result::ok).any(|e| {
+                let n = e.file_name().to_string_lossy().to_uppercase();
+                n.starts_with("LICENSE") || n.starts_with("LICENCE") || n.starts_with("COPYING")
+            })
         })
     });
     if found {
@@ -66,7 +68,7 @@ fn license_present(p: &Project) -> Outcome {
 fn license_files(p: &Project) -> Outcome {
     let missing: Vec<&str> = ["LICENSE-MIT", "LICENSE-APACHE"]
         .into_iter()
-        .filter(|f| !p.exists(f))
+        .filter(|f| !p.repo_exists(f))
         .collect();
     if missing.is_empty() {
         Outcome::Pass
@@ -79,7 +81,7 @@ fn license_files(p: &Project) -> Outcome {
 }
 
 fn codeowners(p: &Project) -> Outcome {
-    any_file(
+    repo_any_file(
         p,
         &["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"],
         "CODEOWNERS is missing",
