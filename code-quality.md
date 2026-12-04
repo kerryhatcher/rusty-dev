@@ -35,7 +35,6 @@ section in `Cargo.toml` sets the lint policy.
 ```toml
 [lints.rust]
 unsafe_code = "forbid"
-unused_crate_dependencies = "warn"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -49,8 +48,12 @@ undocumented_unsafe_blocks = "warn"
 
 ### Lint groups and priorities
 
-- `[lints.rust]` sets compiler lints. Examples include
-  `unsafe_code = "forbid"` and `unused_crate_dependencies = "warn"`.
+- `[lints.rust]` sets compiler lints. For example, `unsafe_code = "forbid"`.
+- Do not set `unused_crate_dependencies`. The `rustc` lint gives false
+  positives for a package with more than one target, for example a library and
+  a binary or a dependency that only an integration test uses. Use the Cargo
+  lint `cargo::unused_dependencies` instead. Cargo 1.100 adds it and sets it to
+  `"warn"`. Refer to [Unused dependencies](scaffolding.md#unused-dependencies).
 - `clippy::all` and `clippy::pedantic` check for defects, performance issues,
   and Rust style. Set their priority to `-1`. An individual lint at priority
   `0` can then override these settings.
@@ -59,6 +62,8 @@ undocumented_unsafe_blocks = "warn"
   and `undocumented_unsafe_blocks`.
 - Do not make experimental `nursery` lints mandatory in CI. They can give
   false positives after a Rust update.
+- `-D warnings` changes only the level of a `rustc` or Clippy lint. It does not
+  change the level of a Cargo lint. Set a Cargo lint level in `[lints.cargo]`.
 
 ### Lint exceptions with `#[expect]`
 
