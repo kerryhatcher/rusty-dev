@@ -39,6 +39,7 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 - [Web UI (WebAssembly) applications](web-ui-wasm.md) — WASM frameworks, bundle optimization, Content Security Policy, and browser tests
 - [Web API services](web-api.md) — HTTP frameworks, middleware limits, RFC 9457 errors, SQLx offline builds, and containers
 - [Embedded applications](embedded.md) — `no_std` HALs, ESP32 and AVR targets, Embassy and RTIC, memory safety, and firmware testing
+- [Safety-critical Rust](safety-critical.md) — Rust coding guidelines (MISRA C:2025 Addendum 6, MISRust), qualified toolchains, and verification tools
 
 ## Checker tool
 

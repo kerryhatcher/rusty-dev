@@ -334,7 +334,8 @@ before you flash hardware.
   Refer to [Release automation](releases.md).
 - For safety-critical industrial, automotive, or medical products (for example,
   IEC 61508 or ISO 26262), evaluate a qualified Rust compiler toolchain such as
-  [Ferrocene](https://ferrocene.dev/).
+  [Ferrocene](https://ferrocene.dev/). Refer to
+  [Safety-critical Rust](safety-critical.md).
 
 ## Further reading
 
