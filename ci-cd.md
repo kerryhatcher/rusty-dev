@@ -275,6 +275,81 @@ The job uses these checks.
 The job uses `cargo vet --locked`. The command uses the reviewed
 `supply-chain/imports.lock` and does not download new audit records.
 
+### `coverage` — SonarCloud coverage and quality gate
+
+[SonarCloud](https://sonarcloud.io) reports coverage on new code and applies a
+quality gate to each pull request. For a Rust project, you generate an LCOV
+file with `cargo-llvm-cov` and give the scanner its path.
+
+```yaml
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    # Fork pull requests cannot read SONAR_TOKEN, so the scan would fail.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history is needed for blame data and new-code detection.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+          # A rust-toolchain.toml overrides the toolchain above, so install
+          # this component explicitly.
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-llvm-cov@0.9.3
+          fallback: none
+      - run: cargo llvm-cov --workspace --locked --lcov --output-path build/sonar/lcov.info
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+```
+
+Put the scanner settings in `sonar-project.properties` at the repository root.
+
+```properties
+sonar.organization=my-org
+sonar.projectKey=my-org_my-repo
+sonar.rust.lcov.reportPaths=build/sonar/lcov.info
+```
+
+The scan log shows a `Rust LCOV Coverage` sensor when SonarCloud reads the
+file. In one test workspace with about 28 percent overall line coverage, the
+pull request gate reported 56.1 percent coverage on new code.
+
+Check these points when you set up a project.
+
+- **Turn off automatic analysis.** SonarCloud enables it for a newly imported
+  project. It conflicts with the CI-based scan. Turn it off in
+  **Administration**, **Analysis Method**.
+- **The default gate fails without coverage.** The built-in quality gate needs
+  80 percent coverage on new code. A Rust project that does not upload a
+  report fails every pull request. Upload coverage, or change the gate on
+  purpose.
+- **Fork pull requests cannot read `SONAR_TOKEN`.** Use the `if:` guard in the
+  example so those runs skip the job.
+- **`rust-toolchain.toml` overrides the action's toolchain.**
+  `dtolnay/rust-toolchain@stable` still ends up on the channel that the file
+  pins, so install `llvm-tools-preview` explicitly.
+- **The keys must match.** `sonar.organization` and `sonar.projectKey` must
+  match the SonarCloud organization and project. The project key defaults to
+  `<organization>_<repository>`.
+- **SonarCloud and SonarQube differ.** SonarCloud needs only `SONAR_TOKEN`; its
+  default host is `https://sonarcloud.io`. A self-hosted SonarQube server also
+  needs `SONAR_HOST_URL`.
+- **Doctests.** `cargo llvm-cov nextest` does not measure doctests, so they
+  are not in the uploaded report.
+
+> **Not verified.** `sonar.rust.clippy.reportPaths` imports the JSON output of
+> `cargo clippy --message-format=json`. One test configured it, but the scan
+> log did not confirm that SonarCloud applied it. Check your own scan log
+> before you rely on it.
+
 ## Pinning action versions and auditing workflows
 
 For each GitHub Action, use the full 40-character commit SHA. Add a comment
