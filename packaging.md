@@ -816,7 +816,9 @@ the `release` environment. Do not put the token on the command line.
 ```
 
 If the release does not contain `my-tool`, the step stops without a
-submission. Do the first winget submission manually.
+submission. The URLs use the `{bin}-{target}.zip` archive names. If you put the
+version in the archive name, change the URLs to agree. Do the first winget
+submission manually.
 
 ### `dist` installers with `release-plz` drafts
 
@@ -854,12 +856,22 @@ uses this configuration with `git_release_draft = true` in
    it runs separately from the `release-plz` workflow. A `needs` list in one
    workflow cannot wait for a job in the other. Remove `publish-release` from
    the `release-plz` workflow, and let `dist` remove the draft flag.
-4. Move the binary builds, SBOMs, checksums, attestations, and packaging jobs
-   into the `dist` workflow as
-   [custom jobs](https://axodotdev.github.io/cargo-dist/book/ci/customizing.html):
-   `local-artifacts-jobs`, `global-artifacts-jobs`, or `host-jobs`. `dist`
-   runs these jobs before it publishes.
-5. Run the `distribute` jobs, such as winget, as `post-announce-jobs`.
+4. Move the SBOMs, checksums, attestations, and packaging jobs into the
+   `dist` workflow as
+   [custom jobs](https://axodotdev.github.io/cargo-dist/book/ci/customizing.html).
+   Use `global-artifacts-jobs` for jobs that use the archives that `dist`
+   builds. These jobs start after the local builds, and the `dist` `host` job
+   waits for them before it publishes. Do not put uploads in `host-jobs`.
+   These jobs run at the same time as the `host` job, which can publish
+   before they finish.
+5. Run the `distribute` jobs, such as winget, as `post-announce-jobs`. These
+   jobs are reusable workflows. They get the `dist` plan as the `plan` input,
+   not the `release-plz` outputs. Read the tag and version from the plan, for
+   example `jq -r '.announcement_tag' <<< "$PLAN"`, and remove the `needs`
+   list of the example `distribute` job.
+6. The `dist` workflow runs on the tag, not on `main`. If the `release`
+   environment allows only `main`, add a deployment rule for the release tag
+   pattern, such as `v*`. Keep the required reviewers on the environment.
 
 > **Caution.** If a job in one workflow uploads files while a job in the other
 > workflow publishes the release, the uploads can fail because a published

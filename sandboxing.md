@@ -340,10 +340,15 @@ new process.
 - Do a test of the denial, not only the status. Try an access that the policy
   does not allow and assert the error.
 
+Mark each kernel-specific test `#[ignore]`. A normal `cargo nextest run` then
+skips them, and each VM job selects only the test for its kernel.
+
 ```rust
 use landlock::{CompatLevel, RulesetStatus};
 
+// Run only in the VM with a kernel at ABI 9 or later.
 #[test]
+#[ignore = "needs a kernel at Landlock ABI 9 or later"]
 fn landlock_is_fully_enforced() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let status = apply_landlock(dir.path(), CompatLevel::HardRequirement)
@@ -355,18 +360,29 @@ fn landlock_is_fully_enforced() {
 }
 ```
 
-GitHub-hosted runners can have a kernel with an old Landlock ABI. Do the
-`FullyEnforced` test in a VM with a kernel that supports your pinned ABI. Do a
-second test in a VM with the oldest kernel that you support. In that test, use
-the production level, `CompatLevel::BestEffort`, and assert the expected
-`PartiallyEnforced` status. `HardRequirement` returns an error on that kernel.
-Also assert that `apply_landlock` returns an error on a kernel before ABI 4,
-because the example makes network denial a hard requirement. Refer to
-[CI/CD](ci-cd.md).
+GitHub-hosted runners can have a kernel with an old Landlock ABI. Run the
+kernel-specific tests in VMs with known kernels.
+
+The example policy requests filesystem rights through ABI 9, TCP connect
+(ABI 4), and the ABI 6 scopes. Thus, a kernel at ABI 9 or later (Linux 7.1 or
+later) reports `FullyEnforced`. A kernel at ABI 4 to ABI 8 (Linux 6.7 to 7.0)
+reports `PartiallyEnforced` with `CompatLevel::BestEffort`. On that kernel,
+`HardRequirement` returns an error, so use the production level. On a kernel
+before ABI 4, `apply_landlock` returns an error, because the example makes
+network denial a hard requirement.
+
+| VM kernel | Command | Expected result |
+|-----------|---------|-----------------|
+| Linux 7.1 or later | `cargo nextest run --run-ignored only -E 'test(landlock_is_fully_enforced)'` | `FullyEnforced` |
+| Your oldest supported kernel, Linux 6.7 to 7.0 | `cargo nextest run --run-ignored only -E 'test(landlock_is_partially_enforced)'` | `PartiallyEnforced` |
+
+Refer to [CI/CD](ci-cd.md).
 
 ```rust
+// Run only in the VM with a kernel at ABI 4 to ABI 8.
 #[test]
-fn landlock_is_partially_enforced_on_oldest_kernel() {
+#[ignore = "needs a kernel at Landlock ABI 4 to 8"]
+fn landlock_is_partially_enforced() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let status = apply_landlock(dir.path(), CompatLevel::BestEffort)
         .expect("apply landlock");
