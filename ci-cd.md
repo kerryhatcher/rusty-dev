@@ -153,7 +153,29 @@ jobs:
           tool: cargo-vet@0.10.4
           fallback: none
       - run: cargo vet --locked
+
+  # One stable check name for branch protection. The matrix names, such as
+  # test (ubuntu-latest), and the MSRV in a job name can change. This name does not.
+  ci-success:
+    name: ci-success
+    # Run when a needed job fails, is skipped, or is cancelled. A skipped
+    # required check would otherwise let the pull request merge.
+    if: always()
+    needs: [test, lint, msrv, security, vet]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: echo "$NEEDS" | jq -e 'all(.[]; .result == "success")'
 ```
+
+Require `ci-success` in the branch ruleset, not the individual jobs. A required
+check that never reports blocks every merge. The job names `test (ubuntu-latest)`,
+`test (macos-latest)`, `test (windows-latest)` and `msrv (1.96)` change when you
+edit the matrix or the MSRV, and the ruleset keeps waiting for the old names.
+Add each new job to `needs`. The `semver` and `pr-title` workflows run
+separately, so require those checks by name as well.
 
 ### The `semver` workflow (`.github/workflows/semver.yml`)
 
