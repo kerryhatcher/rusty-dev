@@ -61,7 +61,7 @@ small `malloc` and `free` took 122.61 ns on musl and 10.78 ns on glibc.
 If you also publish glibc builds, set the glibc version floor explicitly.
 [`cargo-zigbuild`](https://github.com/rust-cross/cargo-zigbuild/) accepts a
 version suffix, such as `--target x86_64-unknown-linux-gnu.2.28`. This is more
-accurate than a build on an earlier runner image, as in
+accurate than a build on an earlier runner image. Refer to
 [Target platforms and libraries](releases.md#target-platforms-and-libraries).
 
 A static binary does not get distribution fixes for C libraries. Use `rustls`,
@@ -392,7 +392,7 @@ secondary channel.
    static [type2 runtime](https://github.com/AppImage/type2-runtime). This
    runtime does not need `libfuse2`.
 2. Pin a tagged release, or record the SHA-256 of the `continuous` download.
-3. Build on the earliest distribution that you support, such as Ubuntu 22.04.
+3. Build on the earliest distribution that you support, in a pinned container image of that distribution. GitHub retires the `ubuntu-22.04` runner images on 2027-04-17.
 4. Sign the AppImage with `appimagetool -s`. Add zsync update information.
 
 AppImage has no reviewed store and no OS confinement.

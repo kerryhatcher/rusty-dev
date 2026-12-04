@@ -40,18 +40,25 @@ for developers and continuous integration (CI).
 ```toml
 # rust-toolchain.toml
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 ```
 
-Update `channel` when you select a new Rust release. Dependabot does not update
-`rust-toolchain.toml`. Renovate can update this file.
+Update `channel` when you select a new Rust release. Dependabot updates
+`rust-toolchain.toml` when you add `package-ecosystem: "rust-toolchain"` to
+`.github/dependabot.yml`. Refer to
+[Updates that Dependabot can make](dependencies.md#updates-that-dependabot-can-make).
 
 In the CI job for the MSRV, set `RUSTUP_TOOLCHAIN` to the MSRV. This value has
 priority over `rust-toolchain.toml`. Refer to [Enforcing MSRV in CI](msrv.md#enforcing-msrv-in-ci).
 
 To use the latest stable version automatically, set `channel = "stable"`.
 You can also omit `rust-toolchain.toml` if the default toolchain is stable.
+
+`rustup` installs a missing toolchain automatically. To stop the automatic
+installation, set `RUSTUP_AUTO_INSTALL=0`. Then install each toolchain that the
+job needs with `rustup toolchain install`. Refer to the
+[rustup environment variables](https://rust-lang.github.io/rustup/environment-variables.html).
 
 ## Lints
 

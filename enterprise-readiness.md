@@ -26,7 +26,7 @@ and third-party crates.
 | --- | --- | --- |
 | 1. Foundation | License terms, build instructions, and support policy | `README.md`, `LICENSE-MIT`, `LICENSE-APACHE`, `CONTRIBUTING.md`, minimum supported Rust version (MSRV), and platform tiers |
 | 2. Controlled development | Reviews and deterministic builds | GitHub Rulesets, `CODEOWNERS`, full commit SHAs for CI actions, `zizmor`, `--locked`, and `#[expect]` |
-| 3. Secure supply chain | Dependency audits and minimum publication age | `Cargo.lock`, Cargo `global-min-publish-age`, Dependabot, `deny.toml`, and `cargo vet --locked` |
+| 3. Secure supply chain | Dependency audits and minimum publication age | `Cargo.lock`, `registry.global-min-publish-age` in `.cargo/config.toml` (Cargo 1.100 or later), Dependabot, `deny.toml`, and `cargo vet --locked` |
 | 4. Release verification | Release files that adopters can check | `release-plz` pull requests, crates.io OIDC Trusted Publishing, `cargo-auditable`, CISA 2026 SBOM, `SHA256SUMS`, and SLSA v1.2 attestations |
 | 5. Maintenance | Support and incident response | `SECURITY.md`, `GOVERNANCE.md`, `SUPPORT.md`, scheduled scans, RustSec advisories, and deprecation notices |
 
@@ -113,7 +113,8 @@ with `zizmor`. Configure Dependabot `groups:` and `cooldown:`.
 ### 4. Build controls
 
 Set `edition = "2024"`. Select a rolling MSRV policy. Commit `Cargo.lock`.
-Set Cargo's `global-min-publish-age`. Configure `[lints]` and use
+Set `registry.global-min-publish-age` in `.cargo/config.toml` (Cargo 1.100 or
+later). Configure `[lints]` and use
 `#[expect(..., reason = "...")]` for exceptions. Use `--locked` in CI and
 `just ci` recipes where applicable.
 
