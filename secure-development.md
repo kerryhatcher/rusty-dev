@@ -44,6 +44,10 @@ Edition 2024 Rust projects.
   material on drop with [`zeroize`](https://docs.rs/zeroize) or
   [`secrecy`](https://docs.rs/secrecy). Compare digests and tokens in
   constant time with [`subtle`](https://docs.rs/subtle).
+  If a contract requires a FIPS 140-3 validated module, `rustls` with `aws-lc-rs`
+  does not satisfy it by default. Refer to
+  [Enterprise readiness](enterprise-readiness.md) for the `fips` feature and
+  provider selection.
 - Apply the same controls to code from coding agents and persons. Use human
   peer review, threat model checks, license and provenance checks, and CI
   security checks. Refer to NIST SP 800-218A.
