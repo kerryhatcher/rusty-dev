@@ -17,7 +17,7 @@ Build type-safe, compact, and secure browser frontends compiled from Rust to Web
 |-----------|------------------|------------|----------|
 | **Leptos** | Fine-grained reactive signals (no Virtual DOM) | `cargo-leptos` or `trunk` | High-performance web apps, SSR + hydration, full-stack Rust. |
 | **Dioxus** | Virtual DOM with `rsx!` components | `dx` (Dioxus CLI) | Multi-platform apps sharing UI across web, desktop, and mobile. |
-| **Yew** | Component and hook model | `trunk` | Mature SPAs with stable APIs. |
+| **Yew** | Component and hook model | `trunk` | Mature SPAs; pre-1.0 (0.23), so expect breaking changes between minor versions. |
 
 - Put shared request/response DTOs and validation logic in a dedicated workspace crate compiled for both `wasm32-unknown-unknown` and the server target so client and server models never drift.
 
@@ -55,10 +55,10 @@ strip = true
 Select the custom profile explicitly so builds do not fall back to `release`:
 - **`cargo-leptos`**: Set `lib-profile-release = "wasm-release"` in `[package.metadata.leptos]` (single-package) or `[[workspace.metadata.leptos]]` (multi-package workspace with separate frontend and server crates).
 - **Cargo**: Pass `--profile wasm-release`.
-- **`Trunk`**: Pass `trunk build --cargo-profile wasm-release`, or set `data-cargo-profile="wasm-release"` on the `rust` `<link>` in `index.html`.
+- **`Trunk`**: Pass `trunk build --release --cargo-profile wasm-release`, or set `data-cargo-profile-release="wasm-release"` on the `rust` `<link>` in `index.html` (together with `--release`). A `data-cargo-profile` attribute in `index.html` overrides the `--cargo-profile` command-line flag.
 
 Additional size and load-time controls:
-- Post-process release `.wasm` files with Binaryen's `wasm-opt` (`-Oz` for minimum size, `-O3` for throughput); `Trunk` and `wasm-pack` can run it automatically.
+- Post-process release `.wasm` files with Binaryen's `wasm-opt` (`-Oz` for minimum size, `-O3` for throughput); `Trunk` and `wasm-pack` can run it automatically. `Trunk` runs `wasm-opt` only in `--release` builds, so a custom cargo profile without `--release` silently skips it; `data-wasm-opt` only selects the optimization level (for example `data-wasm-opt="z"`) and is ignored outside release. `cargo-leptos` already runs `wasm-opt` with `-Oz` on release builds.
 - Keep `console_error_panic_hook` for readable panic diagnostics in development; avoid heavy formatting crates where bundle size matters.
 - Serve `.wasm` files with `Content-Type: application/wasm` to enable `WebAssembly.instantiateStreaming`.
 - Compress static `.wasm`, `.js`, and `.css` assets with Brotli or gzip at the server/CDN.
@@ -77,6 +77,8 @@ Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval
 ```
 
 - Do not use `'unsafe-eval'` when `'wasm-unsafe-eval'` satisfies browser support requirements.
+- Add a `connect-src` directive for API calls (`connect-src 'self' https://api.example.com`); `default-src 'self'` does not cover `fetch`/`WebSocket` to other origins once you enumerate other directives.
+- Trunk injects an inline `<script type="module">` bootstrap into `index.html`. Under a strict `script-src` without `'unsafe-inline'`, that inline script is blocked: either set `create_nonce = true` in `Trunk.toml` so Trunk emits a `nonce="{{__TRUNK NONCE__}}"` placeholder that your server replaces per response with the nonce sent in the `script-src` header, or set `inject_scripts = false` and ship your own external init module (external `'self'` scripts pass strict CSP).
 - **Never embed API secrets, private keys, or privileged tokens in a `.wasm` binary**—downloaded bytes are trivially inspectable and disassembleable.
 - Treat raw HTML injection sinks (e.g., `inner_html`) as high-risk; sanitize untrusted HTML on the server before rendering.
 - Apply Subresource Integrity (SRI) hashes to any third-party scripts or stylesheets.
