@@ -78,10 +78,11 @@ Apply these additional size controls:
 
 - Post-process release `.wasm` files with `wasm-opt` from Binaryen (`-Oz` for
   smallest size or `-O3` for speed). `Trunk` and `wasm-pack` can invoke `wasm-opt`
-  automatically. `Trunk` runs `wasm-opt` only in `--release` builds (or when
-  `data-wasm-opt` is set explicitly, for example `data-wasm-opt="z"`), so a custom
-  cargo profile without `--release` silently skips it. `cargo-leptos` already runs
-  `wasm-opt` with `-Oz` on release builds.
+  automatically. `Trunk` runs `wasm-opt` only in `--release` builds, so a custom
+  cargo profile without `--release` silently skips it; `data-wasm-opt` only
+  selects the optimization level (for example `data-wasm-opt="z"`) and is
+  ignored outside release. `cargo-leptos` already runs `wasm-opt` with `-Oz`
+  on release builds.
 - Keep `console_error_panic_hook` for readable browser panic messages during
   development. Avoid large formatting dependencies where size is critical.
 - Serve `.wasm` assets with the `Content-Type: application/wasm` header so

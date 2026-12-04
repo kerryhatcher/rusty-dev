@@ -58,7 +58,7 @@ Select the custom profile explicitly so builds do not fall back to `release`:
 - **`Trunk`**: Pass `trunk build --release --cargo-profile wasm-release`, or set `data-cargo-profile-release="wasm-release"` on the `rust` `<link>` in `index.html` (together with `--release`). A `data-cargo-profile` attribute in `index.html` overrides the `--cargo-profile` command-line flag.
 
 Additional size and load-time controls:
-- Post-process release `.wasm` files with Binaryen's `wasm-opt` (`-Oz` for minimum size, `-O3` for throughput); `Trunk` and `wasm-pack` can run it automatically. `Trunk` runs `wasm-opt` only in `--release` builds (or when `data-wasm-opt` is set explicitly, for example `data-wasm-opt="z"`), so a custom cargo profile without `--release` silently skips it. `cargo-leptos` already runs `wasm-opt` with `-Oz` on release builds.
+- Post-process release `.wasm` files with Binaryen's `wasm-opt` (`-Oz` for minimum size, `-O3` for throughput); `Trunk` and `wasm-pack` can run it automatically. `Trunk` runs `wasm-opt` only in `--release` builds, so a custom cargo profile without `--release` silently skips it; `data-wasm-opt` only selects the optimization level (for example `data-wasm-opt="z"`) and is ignored outside release. `cargo-leptos` already runs `wasm-opt` with `-Oz` on release builds.
 - Keep `console_error_panic_hook` for readable panic diagnostics in development; avoid heavy formatting crates where bundle size matters.
 - Serve `.wasm` files with `Content-Type: application/wasm` to enable `WebAssembly.instantiateStreaming`.
 - Compress static `.wasm`, `.js`, and `.css` assets with Brotli or gzip at the server/CDN.
