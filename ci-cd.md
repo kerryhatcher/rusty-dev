@@ -296,14 +296,15 @@ file with `cargo-llvm-cov` and give the scanner its path.
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: stable
-          # A rust-toolchain.toml overrides the toolchain above, so install
-          # this component explicitly.
-          components: llvm-tools-preview
+      # Run in the checkout so that a rust-toolchain.toml selects the toolchain
+      # that receives the component.
+      - run: rustup component add llvm-tools-preview
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
-          tool: cargo-llvm-cov@0.9.3
+          tool: cargo-llvm-cov@0.9.2
           fallback: none
+      - run: mkdir -p build/sonar
       - run: cargo llvm-cov --workspace --locked --lcov --output-path build/sonar/lcov.info
       - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
@@ -316,6 +317,7 @@ Put the scanner settings in `sonar-project.properties` at the repository root.
 sonar.organization=my-org
 sonar.projectKey=my-org_my-repo
 sonar.rust.lcov.reportPaths=build/sonar/lcov.info
+sonar.qualitygate.wait=true
 ```
 
 The scan log shows a `Rust LCOV Coverage` sensor when SonarCloud reads the
@@ -331,11 +333,18 @@ Check these points when you set up a project.
   80 percent coverage on new code. A Rust project that does not upload a
   report fails every pull request. Upload coverage, or change the gate on
   purpose.
+- **Enforce the gate in the job.** By default the scanner uploads the report
+  and exits, so the job passes even when the quality gate fails.
+  `sonar.qualitygate.wait=true` makes the scanner poll for the gate result and
+  fail the job (`sonar.qualitygate.timeout` sets the wait, 300 seconds by
+  default). A skipped fork pull request job reports no gate result, so do not
+  rely on this check alone for forks.
 - **Fork pull requests cannot read `SONAR_TOKEN`.** Use the `if:` guard in the
   example so those runs skip the job.
 - **`rust-toolchain.toml` overrides the action's toolchain.**
-  `dtolnay/rust-toolchain@stable` still ends up on the channel that the file
-  pins, so install `llvm-tools-preview` explicitly.
+  `dtolnay/rust-toolchain` installs the component on the toolchain you give it,
+  not on the one the file pins. Run `rustup component add llvm-tools-preview`
+  in the checkout so the pinned toolchain gets it.
 - **The keys must match.** `sonar.organization` and `sonar.projectKey` must
   match the SonarCloud organization and project. The project key defaults to
   `<organization>_<repository>`.
