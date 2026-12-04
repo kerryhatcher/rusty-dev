@@ -76,7 +76,8 @@ ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 ### What `just` does
 
 - `just` shows each recipe with its comment.
-- `just` operates on Linux, macOS, and Windows.
+- `just` operates on Linux, macOS, and Windows. The recipes use POSIX shell
+  syntax, so on Windows `sh` must be on the `PATH`. Git for Windows provides it.
 - The recipes use `--locked` where applicable. Thus, local checks use the same
   dependency versions as CI.
 - `just ci` stops when a check fails.
@@ -105,7 +106,8 @@ Use `just fmt-fix` to change the format.
 - Do not use `unwrap` or `expect` on external data. If the input is malformed,
   truncated, or empty, return a structured `Result` error or use a safe fallback.
 - Use Rust Edition 2024. The minimum supported Rust version (MSRV) is 1.96.
-  CI checks the `rust-version` in `Cargo.toml` against the N-4 policy.
+  CI builds and tests the crate on the `rust-version` in `Cargo.toml`. Keep
+  that version within the N-4 policy. No CI check enforces the policy.
   To use an API from a newer Rust version, first increase the MSRV in its own pull request.
 - If you add a dependency, give the reason in the pull request. Add a
   `cargo vet` audit or an exemption with an expiration date.

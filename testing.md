@@ -146,7 +146,13 @@ Bessemer checks for a dev-dependency with `testing/property-tests` (L3).
   a test suite with high line coverage.
 - [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov) measures code coverage.
   Use `cargo llvm-cov nextest` to find error paths and edge cases that the
-  tests do not execute.
+  tests do not execute. `cargo llvm-cov nextest` does not run doctests, so its
+  report leaves them out, and `cargo llvm-cov nextest --doctests` stops with an
+  error. To include doctests, run nightly Rust and merge the data:
+  `cargo llvm-cov clean --workspace` (so that data from an earlier run does not
+  appear in the report), then `cargo llvm-cov --no-report nextest`, then `cargo llvm-cov --no-report --doc`,
+  then `cargo llvm-cov report --doctests --lcov --output-path lcov.info`.
+  `cargo-llvm-cov` marks `--doctests` as unstable.
 - If the crate contains `unsafe` blocks, use `cargo +nightly miri test` in CI.
   Miri can identify aliasing violations, uninitialized reads, and incorrect
   pointer provenance. For critical invariants, you can use bounded model checking
