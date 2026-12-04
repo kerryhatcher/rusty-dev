@@ -90,7 +90,7 @@ cargo test --doc --all-features --locked   # omit if package has no library targ
 
 ## Dependencies & Supply Chain Security
 
-- **Minimal dependencies**: If 30–50 lines of `std` code suffice, avoid adding a crate. Disable default features when only a subset is needed (`default-features = false`). Prefer pure-Rust backends (`rustls`, `miniz_oxide`, `gix`) over C `-sys` wrappers.
+- **Minimal dependencies**: If 30–50 lines of `std` code suffice, avoid adding a crate. Disable default features when only a subset is needed (`default-features = false`). Prefer pure-Rust backends (`miniz_oxide`, `gix`) over C `-sys` wrappers. For TLS, `rustls` is Rust, but its default `aws-lc-rs` provider builds C code and needs a C/C++ compiler.
 - **Minimum publication age**: Set `global-min-publish-age = "7 days"` in the `[registry]` table of `.cargo/config.toml` (Cargo 1.100+) and `cooldown` in `.github/dependabot.yml` with grouped minor/patch updates. The age filters only new selections: `Cargo.lock` entries are kept, but a plain `cargo update` can still downgrade or fail on a locked version younger than the age ([cargo#17642](https://github.com/rust-lang/cargo/issues/17642)), so review the lockfile diff. `cargo install` ignores the age; pin `cargo install --locked tool@x.y.z`, which uses the published lockfile only when the package has one. `registries.<name>.min-publish-age` overrides the age for one registry.
 - **Four-layer verification**:
   1. `cargo audit` — RustSec advisories on `Cargo.lock` (and `cargo audit bin` on `cargo-auditable` binaries).
