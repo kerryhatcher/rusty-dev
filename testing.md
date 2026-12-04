@@ -108,6 +108,12 @@ fn valid_input_prints_configured_name() {
   environment variables can cause a race condition.
 - Use `tempfile::tempdir()` in filesystem tests. It removes a temporary
   directory when its handle goes out of scope.
+- Keep a dependency that only an integration test uses in `[dev-dependencies]`.
+  The Cargo lint `cargo::unused_dependencies` does not examine that table. Do
+  not set `unused_crate_dependencies` to find it: that `rustc` lint reports the
+  dev-dependency as unused in the library and binary targets. Use
+  `cargo machete --with-metadata` instead. Refer to
+  [Unused dependencies](dependencies.md#unused-dependencies).
 
 ## Property-based testing
 

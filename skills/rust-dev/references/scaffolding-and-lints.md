@@ -18,8 +18,14 @@ exclude = ["docs/", "assets/", ".github/", "justfile"]
 
 [lints.rust]
 unsafe_code = "forbid"
-# Enable unused_crate_dependencies = "warn" only on single-target crates;
-# for split lib+bin packages use cargo-machete to avoid false positives under -D warnings.
+
+# Optional, only when rust-version >= "1.100": Cargo's own unused-dependency
+# lint. It warns by default; set "deny" to fail CI. Never set the rustc lint
+# unused_crate_dependencies (false positives on lib+bin and on dev-dependencies
+# used only by tests). It does not check [dev-dependencies]: use
+# `cargo machete --with-metadata` for those.
+# [lints.cargo]
+# unused_dependencies = "deny"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -143,6 +149,10 @@ Put coding-agent instructions in `AGENTS.md` (and `@AGENTS.md` in `CLAUDE.md` if
 - Never `unwrap` or `expect` on external/untrusted input.
 - Respect Edition 2024 and the declared MSRV; bump MSRV in its own PR.
 - Use `#[expect(..., reason = "...")]` for lint exceptions; never bare `#[allow]`.
+  This includes `#[expect(unsafe_code, reason = "...")]` for a reviewed `unsafe`
+  module under `unsafe_code = "deny"`; a bare `#[allow(unsafe_code)]` fails
+  `clippy::allow_attributes` under `-D warnings`, and `#[expect]` cannot
+  override `unsafe_code = "forbid"` (error E0453).
 - Write a failing regression test before fixing a bug; include both in the same PR.
 - Use Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `refactor:`, `test:`, and `!` for breaking changes).
 - Never manually edit `version` in `Cargo.toml` or `CHANGELOG.md` when using `release-plz`.
