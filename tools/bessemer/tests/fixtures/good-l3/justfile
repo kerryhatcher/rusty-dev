@@ -1,3 +1,5 @@
 ci:
     cargo fmt --check
     cargo nextest run --locked
+    cargo llvm-cov nextest --locked
+    cargo mutants
