@@ -92,9 +92,7 @@ fn min_publish_age(p: &Project) -> Outcome {
 }
 
 fn dependabot(p: &Project) -> Outcome {
-    let text = p
-        .repo_read(".github/dependabot.yml")
-        .or_else(|| p.repo_read(".github/dependabot.yaml"));
+    let text = p.repo_read_first(&[".github/dependabot.yml", ".github/dependabot.yaml"]);
     match text {
         None => Outcome::fail_at(
             "Dependabot configuration is missing",
@@ -102,11 +100,11 @@ fn dependabot(p: &Project) -> Outcome {
             ".github/dependabot.yml",
             None,
         ),
-        Some(t) if t.contains("cooldown") => Outcome::Pass,
-        Some(_) => Outcome::fail_at(
+        Some((_, t)) if t.contains("cooldown") => Outcome::Pass,
+        Some((path, _)) => Outcome::fail_at(
             "Dependabot configuration has no cooldown",
             "Add `cooldown` with `default-days: 7` to each update entry.",
-            ".github/dependabot.yml",
+            path,
             None,
         ),
     }

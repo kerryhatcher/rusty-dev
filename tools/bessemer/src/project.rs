@@ -113,6 +113,7 @@ impl Project {
         let toolchain = read_toml(root, "rust-toolchain.toml", &mut errors);
         let cargo_config = read_toml(root, ".cargo/config.toml", &mut errors);
         let repo_root = repository_root(root);
+        let workflow_error_start = errors.len();
         let workflows = load_workflows(&repo_root, &mut errors);
         let prefix = relative_repo_prefix(root, &repo_root);
         let workflows = workflows
@@ -122,10 +123,8 @@ impl Project {
                 w
             })
             .collect();
-        for (path, _) in &mut errors {
-            if path.starts_with(".github/workflows") {
-                *path = prefix.join(&*path);
-            }
+        for (path, _) in &mut errors[workflow_error_start..] {
+            *path = prefix.join(&*path);
         }
         let project_type =
             type_override.unwrap_or_else(|| detect_type(manifest.as_ref(), &members));
@@ -159,11 +158,19 @@ impl Project {
         self.exists(rel) || repository_root(&self.root).join(rel).exists()
     }
 
-    /// Read a repository-level file, preferring a project-local copy.
+    /// Read the first available file, preferring all project-local candidates.
     #[must_use]
-    pub fn repo_read(&self, rel: &str) -> Option<String> {
-        self.read(rel)
-            .or_else(|| read_small_text(&repository_root(&self.root).join(rel)))
+    pub fn repo_read_first(&self, paths: &[&str]) -> Option<(PathBuf, String)> {
+        let repo = repository_root(&self.root);
+        let prefix = relative_repo_prefix(&self.root, &repo);
+        for (root, relative) in [(&self.root, PathBuf::new()), (&repo, prefix)] {
+            for path in paths {
+                if let Some(text) = read_small_text(&root.join(path)) {
+                    return Some((relative.join(path), text));
+                }
+            }
+        }
+        None
     }
 
     pub(crate) fn repo_root(&self) -> PathBuf {
@@ -847,6 +854,12 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
+    fn project_dir() -> TempDir {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join(".git")).unwrap();
+        dir
+    }
+
     fn write(dir: &TempDir, rel: &str, text: &str) {
         let p = dir.path().join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -857,7 +870,7 @@ mod tests {
 
     #[test]
     fn loads_package_manifest() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         let p = Project::load(d.path(), None).unwrap();
         assert!(p.manifest.is_some());
@@ -867,7 +880,7 @@ mod tests {
 
     #[test]
     fn loads_virtual_workspace_members() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\n");
         write(&d, "a/Cargo.toml", PKG);
         let p = Project::load(d.path(), None).unwrap();
@@ -877,7 +890,7 @@ mod tests {
 
     #[test]
     fn expands_star_members() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
         write(&d, "crates/a/Cargo.toml", PKG);
         write(&d, "crates/b/Cargo.toml", PKG);
@@ -887,7 +900,7 @@ mod tests {
 
     #[test]
     fn invalid_toml_is_recorded_not_fatal() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         write(&d, "rust-toolchain.toml", "[toolchain\n");
         let p = Project::load(d.path(), None).unwrap();
@@ -898,7 +911,7 @@ mod tests {
 
     #[test]
     fn invalid_workflow_yaml_is_recorded() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         write(&d, ".github/workflows/ci.yml", "a: [unclosed\n");
         write(&d, ".github/workflows/ok.yaml", "name: ok\n");
@@ -909,14 +922,14 @@ mod tests {
 
     #[test]
     fn missing_dir_is_not_found() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         let err = Project::load(&d.path().join("nope"), None).unwrap_err();
         assert!(matches!(err, LoadError::NotFound(_)));
     }
 
     #[test]
     fn no_cargo_toml_is_no_manifest() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         let err = Project::load(d.path(), None).unwrap_err();
         assert!(matches!(err, LoadError::NoManifest(_)));
     }
@@ -939,7 +952,7 @@ mod tests {
             ("serde", ProjectType::Library),
         ];
         for (dep, want) in cases {
-            let d = TempDir::new().unwrap();
+            let d = project_dir();
             write(
                 &d,
                 "Cargo.toml",
@@ -952,7 +965,7 @@ mod tests {
 
     #[test]
     fn member_dependencies_count_for_detection() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\n");
         write(
             &d,
@@ -965,7 +978,7 @@ mod tests {
 
     #[test]
     fn override_wins() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -977,7 +990,7 @@ mod tests {
 
     #[test]
     fn exists_and_read_helpers() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         write(&d, "justfile", "ci:\n");
         let p = Project::load(d.path(), None).unwrap();
@@ -989,7 +1002,7 @@ mod tests {
 
     #[test]
     fn members_glob_star_and_prefix_patterns() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1009,7 +1022,7 @@ mod tests {
 
     #[test]
     fn members_exclude_and_dot_are_handled() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1024,7 +1037,7 @@ mod tests {
 
     #[test]
     fn unresolved_member_is_recorded() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", "[workspace]\nmembers = [\"missing\"]\n");
         let p = Project::load(d.path(), None).unwrap();
         assert!(
@@ -1036,7 +1049,7 @@ mod tests {
 
     #[test]
     fn dev_dependencies_do_not_set_project_type() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1048,7 +1061,7 @@ mod tests {
 
     #[test]
     fn target_specific_dependencies_set_project_type() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1061,7 +1074,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn fifo_named_like_a_project_file_does_not_hang() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         let fifo = d.path().join("justfile");
         assert!(
@@ -1081,7 +1094,7 @@ mod tests {
 
     #[test]
     fn members_double_star_matches_zero_or_more_levels() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1107,7 +1120,7 @@ mod tests {
 
     #[test]
     fn path_dependencies_inside_the_workspace_are_implicit_members() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1136,7 +1149,7 @@ mod tests {
 
     #[test]
     fn implicit_members_skip_outside_excluded_duplicate_and_non_workspace() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1154,7 +1167,7 @@ mod tests {
             p.members.iter().map(|m| &m.dir).collect::<Vec<_>>()
         );
 
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1171,7 +1184,7 @@ mod tests {
 
     #[test]
     fn members_glob_character_classes_negation_and_deep_recursion() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1208,7 +1221,7 @@ mod tests {
 
     #[test]
     fn renamed_dependencies_use_the_package_name() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1220,7 +1233,7 @@ mod tests {
 
     #[test]
     fn unused_workspace_dependencies_do_not_set_project_type() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1234,7 +1247,7 @@ mod tests {
 
     #[test]
     fn inherited_workspace_dependencies_set_project_type() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1251,7 +1264,7 @@ mod tests {
 
     #[test]
     fn oversized_toml_and_yaml_are_diagnostics_not_reads() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         let big = "# pad\n".repeat(200_000);
         write(&d, "rust-toolchain.toml", &big);
@@ -1269,7 +1282,7 @@ mod tests {
 
     #[test]
     fn unused_workspace_dependency_paths_are_not_members() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1284,7 +1297,7 @@ mod tests {
 
     #[test]
     fn inherited_path_dependency_is_a_member_relative_to_the_root() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1311,7 +1324,7 @@ mod tests {
     #[cfg(unix)]
     fn unreadable_directories_during_glob_expansion_are_reported() {
         use std::os::unix::fs::PermissionsExt;
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1357,7 +1370,7 @@ mod tests {
 
     #[test]
     fn target_files_follow_autodiscovery_and_configured_paths() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1405,7 +1418,7 @@ mod tests {
 
     #[test]
     fn autobins_and_autotests_can_be_turned_off() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1422,7 +1435,7 @@ mod tests {
 
     #[test]
     fn repeated_double_star_segments_do_not_multiply_work() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         let chain: String = (0..20)
             .map(|i| ["d", i.to_string().as_str(), "/"].concat())
             .collect();

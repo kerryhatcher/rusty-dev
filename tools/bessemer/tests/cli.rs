@@ -9,6 +9,12 @@ use std::path::PathBuf;
 use assert_cmd::Command;
 use tempfile::TempDir;
 
+fn project_dir() -> TempDir {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join(".git")).unwrap();
+    dir
+}
+
 fn cmd() -> Command {
     Command::new(env!("CARGO_BIN_EXE_bessemer"))
 }
@@ -41,7 +47,7 @@ fn passes_on_good_fixture_at_level_3() {
             }
         }
     }
-    let dir = TempDir::new().unwrap();
+    let dir = project_dir();
     copy_dir(&fixture("good-l3"), dir.path());
     let a = cmd()
         .arg(dir.path())
@@ -104,7 +110,7 @@ fn sarif_stdout_is_valid() {
 
 #[test]
 fn writes_json_and_markdown_files() {
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     let j = d.path().join("r.json");
     let m = d.path().join("r.md");
     let s = d.path().join("r.sarif");
@@ -137,7 +143,7 @@ fn writes_json_and_markdown_files() {
 
 #[test]
 fn format_file_overrides_extension() {
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     let f = d.path().join("report.out");
     cmd()
         .arg(fixture("bad-l0"))
@@ -151,7 +157,7 @@ fn format_file_overrides_extension() {
 
 #[test]
 fn output_creates_parent_dirs() {
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     let f = d.path().join("a/b/r.json");
     cmd()
         .arg(fixture("bad-l0"))
@@ -170,14 +176,14 @@ fn missing_path_exits_2_with_stderr_message() {
 
 #[test]
 fn non_rust_dir_exits_2() {
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     let a = cmd().arg(d.path()).assert().code(2);
     assert!(stderr(&a).contains("Cargo.toml"));
 }
 
 #[test]
 fn bad_config_level_exits_2_naming_value() {
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     let c = d.path().join("c.toml");
     fs::write(&c, "target-level = 7\n").unwrap();
     let a = cmd()
@@ -191,7 +197,7 @@ fn bad_config_level_exits_2_naming_value() {
 
 #[test]
 fn unknown_rule_in_config_exits_2() {
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     let c = d.path().join("c.toml");
     fs::write(&c, "[rules]\n\"nope/x\" = \"warn\"\n").unwrap();
     let a = cmd()
@@ -205,7 +211,7 @@ fn unknown_rule_in_config_exits_2() {
 
 #[test]
 fn config_file_in_project_is_used_and_flags_override() {
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     fs::write(
         d.path().join("Cargo.toml"),
         "[package]\nname=\"x\"\nedition=\"2021\"\n",
@@ -222,7 +228,7 @@ fn config_file_in_project_is_used_and_flags_override() {
 
 #[test]
 fn exempt_in_config_is_reported() {
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     let c = d.path().join("c.toml");
     fs::write(&c, "[exempt]\n\"cargo/edition-2024\" = \"legacy crate\"\n").unwrap();
     let a = cmd()
@@ -328,7 +334,7 @@ fn bad_usage_exits_2_without_panic() {
 
 #[test]
 fn malformed_manifest_does_not_panic() {
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     fs::write(d.path().join("Cargo.toml"), "[package\n").unwrap();
     fs::create_dir_all(d.path().join(".github/workflows")).unwrap();
     fs::write(d.path().join(".github/workflows/ci.yml"), "a: [oops\n").unwrap();
@@ -364,7 +370,7 @@ fn list_rules_reports_failed_stdout_without_panic() {
 #[cfg(unix)]
 fn non_utf8_project_path_with_json_exits_2() {
     use std::os::unix::ffi::OsStrExt;
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     let dir = d.path().join(std::ffi::OsStr::from_bytes(b"proj-\xff"));
     if fs::create_dir(&dir).is_err() {
         return; // This filesystem (for example APFS) rejects names that are not UTF-8.
@@ -386,7 +392,7 @@ fn non_utf8_project_path_with_json_exits_2() {
 #[test]
 #[cfg(target_os = "linux")]
 fn output_files_are_written_even_when_stdout_fails() {
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     let file = d.path().join("r.json");
     let full = fs::OpenOptions::new()
         .write(true)
@@ -405,7 +411,7 @@ fn output_files_are_written_even_when_stdout_fails() {
 
 #[test]
 fn closed_stdout_pipe_does_not_stop_output_files() {
-    let d = TempDir::new().unwrap();
+    let d = project_dir();
     let file = d.path().join("r.md");
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_bessemer"))
         .arg(fixture("bad-l0"))
@@ -467,4 +473,83 @@ fn nested_crate_discovers_repository_files() {
             .unwrap();
         assert_eq!(finding["status"], "pass", "{finding}");
     }
+}
+
+#[test]
+fn nested_dependabot_prefers_local_extensions_and_reports_selected_path() {
+    let d = project_dir();
+    let root = d.path();
+    let project = root.join("crates/demo");
+    fs::create_dir_all(project.join(".github")).unwrap();
+    fs::create_dir_all(root.join(".github")).unwrap();
+    fs::write(
+        project.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let local = project.join(".github/dependabot.yaml");
+    let remote = root.join(".github/dependabot.yml");
+    let finding = || {
+        let a = cmd()
+            .arg(&project)
+            .args(["--format", "json", "--fail-on", "never"])
+            .assert()
+            .success();
+        let v: serde_json::Value = serde_json::from_str(&stdout(&a)).unwrap();
+        v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "supply-chain/dependabot")
+            .unwrap()
+            .clone()
+    };
+    fs::write(&local, "version: 2\n").unwrap();
+    fs::write(&remote, "cooldown:\n").unwrap();
+    let f = finding();
+    assert_eq!(f["status"], "fail");
+    assert_eq!(f["path"], ".github/dependabot.yaml");
+    fs::write(&local, "cooldown:\n").unwrap();
+    fs::write(&remote, "version: 2\n").unwrap();
+    assert_eq!(finding()["status"], "pass");
+    fs::remove_file(&local).unwrap();
+    let f = finding();
+    assert_eq!(f["status"], "fail");
+    assert_eq!(f["path"], "../../.github/dependabot.yml");
+    fs::rename(&remote, root.join(".github/dependabot.yaml")).unwrap();
+    assert_eq!(finding()["path"], "../../.github/dependabot.yaml");
+}
+
+#[test]
+fn nested_workflow_errors_do_not_rewrite_member_manifest_errors() {
+    let d = project_dir();
+    let root = d.path();
+    let project = root.join("crates/demo");
+    fs::create_dir_all(project.join(".github/workflows/helper")).unwrap();
+    fs::create_dir_all(root.join(".github/workflows")).unwrap();
+    fs::write(
+        project.join("Cargo.toml"),
+        "[workspace]\nmembers = [\".github/workflows/helper\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join(".github/workflows/helper/Cargo.toml"),
+        "[broken\n",
+    )
+    .unwrap();
+    fs::write(root.join(".github/workflows/ci.yml"), "broken: [\n").unwrap();
+    let p = bessemer::project::Project::load(&project, None).unwrap();
+    let paths: Vec<_> = p
+        .parse_errors
+        .iter()
+        .map(|(path, _)| path.clone())
+        .collect();
+    assert!(
+        paths.contains(&PathBuf::from(".github/workflows/helper/Cargo.toml")),
+        "{paths:?}"
+    );
+    assert!(
+        paths.contains(&PathBuf::from("../../.github/workflows/ci.yml")),
+        "{paths:?}"
+    );
 }
