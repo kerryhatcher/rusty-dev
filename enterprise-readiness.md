@@ -161,8 +161,11 @@ Keep records that link the repository controls to the applicable frameworks.
   modules through the Cryptographic Module Validation Program (CMVP), which
   began validating to FIPS 140-3 on September 22, 2020. A validation applies to
   a named module, not to a crate. For Rust, `rustls` uses `aws-lc-rs` by
-  default, and its `fips` feature enables FIPS 140-3-approved cryptography
-  through `aws-lc-rs`. The AWS-LC FIPS module has FIPS 140-3 level 1
+  default. Its `fips` feature enables support for approved cryptography through
+  `aws-lc-rs`, but it does not force a configuration to use that provider. An
+  application can enable `fips` and still select the `ring` provider. Select
+  the AWS-LC FIPS provider explicitly and check `ClientConfig::fips()` or
+  `ServerConfig::fips()` at run time. The AWS-LC FIPS module has FIPS 140-3 level 1
   certificates, for example #4631, which NIST lists as active and valid when
   the module runs in approved mode. Before you name a module in a contract,
   check the certificate for the module name, version, operating environment,
