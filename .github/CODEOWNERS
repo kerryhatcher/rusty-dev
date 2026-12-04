@@ -1,0 +1,10 @@
+# Default owner for supply-chain-critical files (paths are valid even if the
+# file does not exist yet; see docs/guides/skills/rust-dev/references/ci-and-releases.md).
+/.github/workflows/ @kerryhatcher
+/SECURITY.md @kerryhatcher
+
+# Supply-chain files
+/deny.toml @kerryhatcher
+/supply-chain/ @kerryhatcher
+/Cargo.lock @kerryhatcher
+/tools/bessemer/Cargo.lock @kerryhatcher

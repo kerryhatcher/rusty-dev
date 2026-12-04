@@ -1,0 +1,57 @@
+# Dependabot version updates, following docs/guides/dependencies.md.
+# Groups keep minor/patch updates in one pull request; cooldown delays
+# freshly published releases so reviewers have time to catch malicious ones.
+version: 2
+updates:
+  # CI workflows: /.github/workflows/ and root action.yml files.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  # Bessemer CLI crate (workspace root lives in /tools/bessemer).
+  - package-ecosystem: "cargo"
+    directory: "/tools/bessemer"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
+    groups:
+      cargo-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Docs site in /web, managed with Bun (bun.lock, package.json).
+  - package-ecosystem: "bun"
+    directory: "/web"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
+    groups:
+      bun-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
