@@ -10,6 +10,7 @@ use crate::project::Project;
 /// A minimal `Cargo.toml` is added when the files do not give one.
 pub fn project(files: &[(&str, &str)]) -> (TempDir, Project) {
     let d = TempDir::new().unwrap();
+    fs::create_dir(d.path().join(".git")).unwrap();
     if !files.iter().any(|(p, _)| *p == "Cargo.toml") {
         fs::write(
             d.path().join("Cargo.toml"),

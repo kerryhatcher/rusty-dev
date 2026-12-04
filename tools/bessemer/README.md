@@ -331,9 +331,19 @@ Report files never contain colour codes. The tool creates parent folders.
 ## 🚧 Limits
 
 - The tool checks the files in the folder that you give it. For a crate in a
-  subfolder of a larger repository, run it on the repository root. Otherwise,
-  repository-level files (CI, `SECURITY.md`, `LICENSE`) are reported as
-  missing.
+  subfolder of a git repository, it also looks in the repository root (the
+  nearest parent with a `.git` entry) for repository-level files: workflows,
+  `SECURITY.md`, `LICENSE`, `CODEOWNERS`, Dependabot config, `.gitignore`,
+  `deny.toml`, `supply-chain/config.toml`, and `release-plz.toml`. A copy in the
+  crate folder wins, even when it cannot be read: the read error is reported and
+  the repository copy is not used. Anchored `.gitignore` patterns count
+  relative to the `.gitignore` that holds them, so a root `/target` does not
+  cover a nested crate's `target` folder, but `target/` does. Paths in findings stay relative to the crate folder, for
+  example `../../deny.toml`. `Cargo.lock` is still read only from the crate
+  folder.
+- Inside a git repository, workflows load only from the repository root's
+  `.github/workflows`. A crate's own `.github/workflows` folder is ignored.
+  Outside a git repository, the crate folder is the root.
 - It cannot see GitHub settings, such as branch rules or private vulnerability
   reporting. These checks are not in the rule list.
 - Keyword checks, such as "a workflow mentions `sbom`", show that a control is
