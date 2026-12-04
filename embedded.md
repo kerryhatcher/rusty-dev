@@ -347,14 +347,28 @@ that could not be read are not listed here. Refer to
 - **POSIX.1-2024.** "POSIX.1-2024 is simultaneously IEEE Std 1003.1-2024 and
   The Open Group Standard Base Specifications, Issue 8." Read it at
   [The Open Group](https://pubs.opengroup.org/onlinepubs/9799919799/). Use the
-  Issue 8 text when you state which interfaces your Rust code needs.
+  Issue 8 text when you state which interfaces your Rust code needs. ISO
+  publishes the same edition as ISO/IEC/IEEE 9945:2026 (2026-03-18). The
+  earlier ISO/IEC/IEEE 9945:2009 (Issue 7) is withdrawn.
+- **POSIX realtime profiles.** IEEE 1003.13-2003 defines the realtime and
+  embedded profiles (PSE51 to PSE54). The Open Group lists certification
+  for the PSE52 and PSE54 profiles. Get the standard from IEEE.
+- **VSX-PCTS2016.** The Open Group's POSIX conformance test suite lists
+  1003.1-2016 System Interfaces as its product standard. Another Open Group
+  page for the suite names the 2017 edition, so confirm the edition before
+  you cite it. It is free for organizations that submit a
+  product for certification. The Open Group also gives open source projects a
+  twelve-month free licence. Refer to
+  [VSX-PCTS2016](https://www.opengroup.org/testing/testsuites/vsxpcts2016.htm).
 - **UNIX trademark.** The Open Group states that only systems that are fully
   compliant and certified to the Single UNIX Specification may use the UNIX
   trademark. Test against POSIX without claiming the brand. Refer to
   [UNIX certification](https://www.opengroup.org/certifications/unix) for the
   terms.
 - **Linux testing.** The [Linux Test Project](https://github.com/linux-test-project/ltp)
-  (LTP) is a joint project that SGI, OSDL, and Bull started.
+  (LTP) is a joint project that SGI, OSDL, and Bull started. LTP includes the
+  [Open POSIX Test Suite](https://github.com/linux-test-project/ltp/tree/master/testcases/open_posix_testsuite).
+  It can pre-test an implementation, but it is not the certification suite.
 - **AUTOSAR Adaptive Platform.** AUTOSAR states that the platform runs on a
   POSIX-based operating system and recommends the PSE51 profile for
   safety-relevant, real-time embedded systems. Refer to the

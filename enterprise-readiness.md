@@ -175,18 +175,27 @@ Keep records that link the repository controls to the applicable frameworks.
   requirements for the secure product development lifecycle of industrial
   automation and control systems. NIST SP 800-193, "Platform Firmware
   Resiliency Guidelines" (May 2018), covers protection, detection, and
-  recovery for platform firmware.
+  recovery for platform firmware. IEC 62443-4-2:2019 sets technical security
+  requirements for components of industrial automation and control systems
+  (Corrigendum 1 was published in 2022).
 - **Common Criteria schemes.** In the EU, Commission Implementing Regulation
   (EU) 2024/482 (31 January 2024) adopts the European Common Criteria-based
   cybersecurity certification scheme (EUCC) under Regulation (EU) 2019/881.
   It builds on the SOG-IS mutual recognition arrangement and on ISO/IEC 15408
-  and ISO/IEC 18045, and it does not allow self-assessment. Amending acts
+  and ISO/IEC 18045, and it does not allow self-assessment. ISO/IEC 15408 now
+  has a 2026 edition in five parts (Parts 1 to 4 published in May 2026 and
+  Part 5 in April 2026), so check which edition a scheme or protection
+  profile names. Amending acts
   exist, so read the consolidated text. In the United States, NIAP publishes
   the "Protection Profile for General Purpose Operating Systems", version 4.3
   (2022-09-27), which describes the security functions of operating systems in
   Common Criteria terms.
-- **Other sector standards.** For automotive or avionics security standards,
-  get the current text from the publisher. This guide does not summarize them.
+- **Automotive and avionics security.** ISO/SAE 21434, "Road Vehicles -
+  Cybersecurity Engineering", was issued on 2021-08-31 and SAE lists it as
+  current (DOI 10.4271/ISO/SAE21434). EUROCAE ED-202B, "Airworthiness
+  Security Process Specification" (October 2024), supersedes ED-202A (June
+  2014). RTCA publishes the matching document as DO-326B. Get the text from
+  the publisher. This guide does not summarize these standards.
 - **Public project records.** The [OpenSSF Best Practices Badge](https://www.bestpractices.dev/),
   [OpenSSF Scorecard](https://scorecard.dev/), and
   [OpenSSF OSPS Baseline](https://baseline.openssf.org/) give adopters

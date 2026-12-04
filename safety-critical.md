@@ -111,15 +111,42 @@ Practical rules for a certifiable core:
 - Record the tool versions and results for each release. Refer to
   [Release automation](releases.md).
 
+## Standards and guidance checked against publisher pages
+
+This section lists documents whose identity and dates were checked on the
+publisher's or a standards catalog's own page. It does not summarize their
+requirements. Get the text from the publisher before you cite a clause.
+
+- **SAE JA1020_202603.** "Safety and Cybersecurity Recommendations for the
+  Use of the Rust Language in Critical Systems". SAE lists it as issued on
+  2026-03-25, 44 pages, from the Functional Safety Committee, with the SAE
+  status "Historical" (DOI 10.4271/JA1020_202603). Its text was not available
+  for review.
+- **ISO/PAS 8926:2024.** "Road vehicles - Functional safety - Use of
+  pre-existing software architectural elements", published 2024-01-29.
+- **ISO/IEC 24772-1:2024.** "Programming languages - Avoiding
+  vulnerabilities in programming languages - Part 1: Language-independent
+  catalogue of vulnerabilities", published 2024-10-29. The final draft names
+  Ada (24772-2) and C (24772-3) language parts. It does not mention Rust. Do
+  not cite it as Rust guidance.
+- **FAA AC 20-148.** "Reusable Software Components" (2004-12-07).
+- **Multi-core processors.** FAA AC 20-193, "Use of Multi-Core Processors"
+  (2024-01-08), and EASA AMC 20-193, "Use of multi-core processors" (ED
+  Decision 2022/001/R, 2022-01-26), list the same nine objectives.
+  Objective `MCP_Resource_Usage_2` is reserved in both and is covered by the
+  COTS-8 objective of AC/AMC 20-152A. The earlier
+  CAST-32A position paper (November 2016, Rev 0) states that it is not
+  official policy or guidance. The FAA's CAST page says the CAST-32A link will
+  be removed after A(M)C 20-193 is published.
+
 ## Not covered yet
 
 [Issue #40](https://github.com/kerryhatcher/rusty-dev/issues/40) tracks these
 topics. They stay out of this guide until someone confirms them against the
 publisher's text.
 
-- SAE JA1020 (edition, scope, and relation to ISO 26262 and DO-178C).
+- The content of SAE JA1020, and its relation to ISO 26262 and DO-178C.
 - The Safety-Critical Rust Consortium coding guidelines.
-- ISO/PAS 8926:2024, FAA AC 20-148, and ISO/IEC 24772-1:2024.
 - Sector standards: IEC 61508, ISO 26262, ISO 21448, DO-178C and its
   supplements, IEC 62304, NASA NPR 7150.2, ECSS-E-ST-40C, and ASPICE 4.0.
 - The exact content of MISRA C:2025 Addendum 6 and its split between safe and
