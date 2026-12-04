@@ -95,7 +95,10 @@ global-min-publish-age = "7 days"
 ```
 
 `cargo install` ignores the minimum age. Pin the version of each tool that you
-install, for example `cargo install --locked tool@x.y.z`.
+install, for example `cargo install --locked tool@x.y.z`. `--locked` uses the
+`Cargo.lock` in the published package when the package has one. It does not
+change dependency resolution, so the dependencies of the tool can still be
+newer than the age.
 
 Versions that are already in `Cargo.lock` are kept, so the minimum age filters
 only new selections. A plain `cargo update` can still downgrade or fail on a
@@ -190,12 +193,14 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "j
 ```
 
 If only some features are necessary, disable the default features.
-When possible, use a pure-Rust backend such as `miniz_oxide` or `rustls`.
+When possible, use a pure-Rust backend such as `miniz_oxide`.
 You can then build without a C toolchain. It can also decrease the amount
 of `unsafe` code at the foreign function interface (FFI).
 
-Reqwest 0.13 renamed the `rustls-tls` feature to `rustls`. It uses rustls as
-the default TLS backend.
+Reqwest 0.13 renamed the `rustls-tls` feature to `rustls`, and rustls is now
+the default TLS backend. The `rustls` feature uses the `aws-lc-rs`
+cryptographic provider, which needs a C or C++ compiler for native builds. To
+use a different provider, select `rustls-no-provider` and add the provider.
 
 ### New dependencies
 
