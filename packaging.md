@@ -27,8 +27,12 @@ Use the full Rust target triple in each archive name.
 - [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall/blob/main/SUPPORT.md)
   tries `{name}-{target}-v{version}`, `{name}-{version}-{target}`, the
   underscore variants, and `{name}-{target}`. It looks under tag paths such
-  as `v{version}/`. If the names contain the full triple, `Cargo.toml` needs
-  no `[package.metadata.binstall]` table.
+  as `v{version}/`. Here `{name}` is the crate name, not the binary name. If
+  the archive names use the crate name and the full triple, `Cargo.toml` needs
+  no `[package.metadata.binstall]` table. If the binary name is different from
+  the crate name, for example crate `ripgrep` and binary `rg`, use the crate
+  name in the archive names or set `pkg-url` in
+  `[package.metadata.binstall]`.
 - Use `.tar.gz`, not `.tar.xz`, for the widest compatibility.
 - Do not use short names such as `x86_64-linux`. `cargo-binstall` cannot find
   these names without overrides.
@@ -298,10 +302,11 @@ WantedBy=multi-user.target
 ```
 
 Check the unit in CI. The job fails if the exposure score is more than the
-threshold.
+threshold. The threshold uses a scale from 0 to 100, so `--threshold=30` is a
+limit of 3.0 in the command output.
 
 ```bash
-systemd-analyze security --offline=yes --threshold=3 debian/my-service.service
+systemd-analyze security --offline=yes --threshold=30 debian/my-service.service
 ```
 
 For a command that a user starts and that needs one privilege, set a file
@@ -836,6 +841,7 @@ members = ["cargo:."]
 cargo-dist-version = "0.34.0"
 ci = "github"
 create-release = false
+cargo-auditable = true
 installers = ["shell", "powershell"]
 github-attestations = true
 targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-musl", "x86_64-pc-windows-msvc"]
@@ -868,6 +874,13 @@ uses this configuration with `git_release_draft = true` in
    packaging, signing, checksum, and attestation steps in one reusable
    workflow, in that order. If they are separate jobs, the checksum job can
    finish before the packages exist.
+   These jobs also run at the same time as the `dist` job that builds the
+   shell and PowerShell installers, so they cannot see the installers. Make
+   your checksum file and attestations cover only the files that your job
+   makes. `dist` makes its own checksums for the archives and installers, and
+   `github-attestations = true` attests them.
+   `cargo-auditable = true` makes `dist` embed the dependency list in each
+   binary. A later job cannot add it to a binary that is already built.
 5. Run the `distribute` jobs, such as winget, as `post-announce-jobs`. These
    jobs are reusable workflows. They get the `dist` plan as the `plan` input,
    not the `release-plz` outputs. Read the tag and version from the plan, for

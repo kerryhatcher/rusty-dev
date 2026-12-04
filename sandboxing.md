@@ -114,7 +114,8 @@ const LANDLOCK_ABI: ABI = ABI::V10;
 pub fn apply_landlock(data_dir: &Path, fs_level: CompatLevel) -> Result<RulesetStatus, RulesetError> {
     let abi = LANDLOCK_ABI;
     let status = Ruleset::default()
-        // The threat model depends on network denial. Fail on kernels before ABI 4.
+        // The threat model depends on denial of outbound TCP. Fail on
+        // kernels before ABI 4. ConnectTcp does not control UDP.
         .set_compatibility(CompatLevel::HardRequirement)
         .handle_access(AccessNet::ConnectTcp)?
         .set_compatibility(fs_level)
@@ -142,6 +143,11 @@ Landlock has limits. Know them before you depend on it:
   `access`. It does not deny `chroot`.
 - The network rules control only TCP and UDP ports. Use seccomp to block raw
   sockets, `AF_PACKET`, netlink, and other socket families.
+- The example controls only TCP connects. It does not control UDP binds or
+  sends. ABI 10 adds `LANDLOCK_ACCESS_NET_BIND_UDP` and
+  `LANDLOCK_ACCESS_NET_CONNECT_SEND_UDP`. On older kernels, use seccomp to
+  control UDP. Refer to the
+  [kernel Landlock documentation](https://docs.kernel.org/userspace-api/landlock.html).
 
 ### Seccomp
 
@@ -262,7 +268,11 @@ Make the aarch64 list on aarch64 hardware or in a full VM.
 The order of the steps is more important than each single setting.
 
 1. Do all setup that uses broad access. Read the configuration, load TLS
-   certificates, open files, and bind sockets.
+   certificates, open files, and bind sockets. Landlock does not remove
+   access from a file descriptor that is already open. Before step 4, close
+   each descriptor that the service does not need after setup. For each
+   descriptor that you keep, such as the listener, know what access it
+   gives.
 2. Drop privileges. Clear capabilities with the
    [`caps`](https://docs.rs/caps) crate. Set `RLIMIT_CORE` to 0 and make the
    process non-dumpable with `rustix` or `nix`.
@@ -438,7 +448,7 @@ RemoveIPC=yes
 UMask=0077
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SystemCallArchitectures=native
-SystemCallFilter=@system-service
+SystemCallFilter=@system-service @sandbox
 SystemCallFilter=~@privileged @resources
 SystemCallErrorNumber=EPERM
 
@@ -448,13 +458,17 @@ WantedBy=multi-user.target
 
 `SystemCallFilter=~@privileged` blocks `capset`. Under this unit, do not call
 `caps::clear` unconditionally. The unit already removes all capabilities with
-`CapabilityBoundingSet=`.
+`CapabilityBoundingSet=`. The `@sandbox` group allows the Landlock and
+`seccomp` system calls. Some systemd versions do not include them in
+`@system-service`.
 
 Change the unit for the service:
 
 - If the service binds a port below 1024, set
   `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` and
-  `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
+  `AmbientCapabilities=CAP_NET_BIND_SERVICE`. The startup example then calls
+  `caps::clear` after the bind. Add the line `SystemCallFilter=capset` after
+  the `~@privileged` line, so that the process can drop the capability.
 - If the service does not use the network, set `PrivateNetwork=yes`. If the
   peers are known, set `IPAddressDeny=any` and `IPAddressAllow=` for the peers.
 - `MemoryDenyWriteExecute=yes` is correct for Rust code without a JIT compiler.
@@ -471,12 +485,14 @@ Check the unit in CI with
 The `--offline=yes` option reads the unit file without a running systemd.
 
 ```bash
-systemd-analyze security --offline=yes --threshold=2.0 packaging/myapp.service
+systemd-analyze security --offline=yes --threshold=20 packaging/myapp.service
 ```
 
-The command fails if the exposure score is more than the threshold. systemd
-gives no recommended threshold. A score of 2.0 or less is a good target for a
-new daemon. The score measures only the unit file, not the code.
+The command fails if the exposure score is more than the threshold. The
+command shows the score from 0.0 to 10.0, but `--threshold=` uses a scale
+from 0 to 100. Thus, `--threshold=20` is a limit of 2.0. systemd gives no
+recommended threshold. A score of 2.0 or less is a good target for a new
+daemon. The score measures only the unit file, not the code.
 `PrivateNetwork=` and `DynamicUser=` have the largest weights
 ([analyze-security.c](https://github.com/systemd/systemd/blob/main/src/analyze/analyze-security.c)).
 
