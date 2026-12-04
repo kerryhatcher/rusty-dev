@@ -14,8 +14,28 @@ sensor and bus drivers stay portable across microcontrollers.
 |---------------|-------------|-----------------|----------|
 | ESP32 (RISC-V and Xtensa) | [`esp-hal`](https://docs.rs/esp-hal) (`no_std`) | RISC-V uses standard `rustup` targets. Xtensa uses `espup`. | Bare-metal firmware, low power, and Embassy async workloads |
 | ESP32 (`std` on ESP-IDF) | [`esp-idf-svc`](https://docs.rs/esp-idf-svc) | Builds on Espressif ESP-IDF and FreeRTOS | Projects that need full ESP-IDF Wi-Fi, Bluetooth, or OTA stacks |
-| Arduino and 8-bit AVR | [`avr-hal`](https://github.com/Rahix/avr-hal) (`no_std`) | Requires `avr-gcc` and `ravedude` for flashing | Legacy 8-bit boards such as Arduino Uno and Mega with small RAM |
-| ARM Cortex-M (STM32, nRF, RP2040, RP2350) | `embassy-stm32`, `embassy-nrf`, `embassy-rp`, or vendor HALs | Standard `thumbv6m` / `thumbv7em` / `thumbv8m` targets via `rustup` | Industrial controllers, wearables, and connected sensors |
+| Arduino and 8-bit AVR | [`avr-hal`](https://github.com/Rahix/avr-hal) (`no_std`) | Tier 3 `avr-none` target: nightly toolchain with `rust-src` and `build-std`, plus `avr-gcc` and `avrdude`. See [AVR firmware needs a nightly toolchain](#avr-firmware-needs-a-nightly-toolchain). | Legacy 8-bit boards such as Arduino Uno and Mega with small RAM |
+| ARM Cortex-M (STM32, nRF, RP2040, RP2350) | `embassy-stm32`, `embassy-nrf`, `embassy-rp`, or vendor HALs | `thumbv6m-none-eabi` (RP2040), `thumbv7em-none-eabihf` (STM32 and nRF), `thumbv8m.main-none-eabihf` (RP2350) via `rustup` | Industrial controllers, wearables, and connected sensors |
+
+### ESP32 target triples
+
+The ESP32 family needs one target triple per chip, not one per family:
+
+| Chips | Target triple |
+|-------|---------------|
+| ESP32, ESP32-S2, ESP32-S3 | `xtensa-esp32-none-elf`, `xtensa-esp32s2-none-elf`, `xtensa-esp32s3-none-elf` |
+| ESP32-C2, ESP32-C3 | `riscv32imc-unknown-none-elf` |
+| ESP32-C5, ESP32-C6, ESP32-C61, ESP32-H2 | `riscv32imac-unknown-none-elf` |
+| ESP32-H4, ESP32-P4 | `riscv32imafc-unknown-none-elf` |
+
+`riscv32imc-unknown-none-elf` covers only ESP32-C2 and ESP32-C3. ESP32-C5,
+ESP32-C6, ESP32-C61, and ESP32-H2 are RV32IMAC parts, and ESP32-H4 and
+ESP32-P4 are RV32IMAFC parts, so add the matching triple to the `targets` list
+in `rust-toolchain.toml` before you build for them.
+
+The RP2350 has two Arm Cortex-M33 cores, so build for
+`thumbv8m.main-none-eabihf`. Each core can be swapped at run time for a RISC-V
+Hazard3 core; that mode needs `riscv32imac-unknown-none-elf`.
 
 ## Concurrency and runtime selection
 
@@ -46,7 +66,10 @@ Pin the compiler channel and cross-compilation targets in
 [toolchain]
 channel = "1.100.0"
 components = ["rustfmt", "clippy"]
-targets = ["thumbv7em-none-eabihf", "riscv32imc-unknown-none-elf"]
+targets = [
+  "thumbv7em-none-eabihf",
+  "riscv32imc-unknown-none-elf", # ESP32-C2 and ESP32-C3 only
+]
 ```
 
 Configure the default target and flash runner in `.cargo/config.toml`.
@@ -60,10 +83,42 @@ target = "thumbv7em-none-eabihf"
 runner = "probe-rs run --chip STM32F411RETx"
 ```
 
-Use these standard diagnostic tools:
+### AVR firmware needs a nightly toolchain
+
+`avr-none` is a
+[Tier 3 target](https://doc.rust-lang.org/rustc/platform-support/avr-none.html),
+so `rustup` ships no prebuilt `core` for it. Build the core crate from source
+with `build-std`, which is a nightly-only Cargo feature, and install the
+`rust-src` component. Select the MCU with `-C target-cpu`:
+
+```toml
+# .cargo/config.toml
+[build]
+target = "avr-none"
+rustflags = ["-C", "target-cpu=atmega328p"]
+
+[unstable]
+build-std = ["core"]
+```
+
+- Build with `--release` to get `target/avr-none/release/<name>.elf`. The
+  [rustc book](https://doc.rust-lang.org/rustc/platform-support/avr-none.html)
+  recommends release builds because debug builds run out of flash and RAM space
+  on 8-bit parts.
+- Install `avr-gcc`, because a few intrinsics (32-bit multiplication, for
+  example) come from libgcc. Install `avrdude` and
+  [`ravedude`](https://github.com/Rahix/avr-hal/tree/main/ravedude) to flash the
+  board.
+- [`avr-hal`](https://github.com/Rahix/avr-hal) and
+  [`avr-hal-template`](https://github.com/Rahix/avr-hal-template) pin their own
+  nightly compiler in `rust-toolchain.toml`. A nightly pin conflicts with the
+  stable pin that the rest of the workspace uses, so keep AVR firmware in its
+  own workspace instead of as a member of a stable workspace.
+
+### Diagnostic tools
 
 - **[`probe-rs`](https://probe.rs/)**: Flash firmware, stream logs, and debug
-  over SWD or JTAG on ARM Cortex-M and RISC-V targets.
+  over SWD or JTAG on ARM Cortex-M, RISC-V, and Xtensa targets.
 - **[`espflash`](https://github.com/esp-rs/espflash)**: Flash and monitor ESP32
   devices over serial or USB-JTAG.
 - **[`defmt`](https://defmt.ferrous-systems.com/)**: Send compact binary log
@@ -78,6 +133,9 @@ Use these standard diagnostic tools:
 - Set `opt-level = "s"` or `opt-level = "z"` in `[profile.release]` to reduce
   flash usage. Override `opt-level = 3` for timing-critical radio or
   cryptography crates that require high speed.
+- Document pin assignments by module label, voltage levels (for example, 3.3 V
+  or 5 V), pull resistors, I2C addresses, and minimum flash or PSRAM sizes in
+  `WIRING.md` or `README.md`.
 
 ```toml
 [profile.release]
@@ -86,11 +144,17 @@ opt-level = "s"
 # Radio stacks can require -O2 or higher for real-time timing.
 [profile.release.package.esp-radio]
 opt-level = 3
+
+# The radio blobs need -O2 or higher in debug builds as well.
+[profile.dev.package.esp-radio]
+opt-level = 3
 ```
 
-- Document pin assignments by module label, voltage levels (for example, 3.3 V
-  or 5 V), pull resistors, I2C addresses, and minimum flash or PSRAM sizes in
-  `WIRING.md` or `README.md`.
+`esp-radio` states that its radio blobs need `opt-level` 2 or 3 in every
+profile. Below that level, Wi-Fi can fail to connect and BLE can fail to
+advertise. Set the debug override as well as the release override; the release
+override alone leaves debug runs and on-target debug sessions without a working
+radio.
 
 ## Memory safety and `no_std` controls
 
@@ -101,6 +165,15 @@ silent corruption at compile time and link time.
   where possible. Use fixed-capacity collections from
   [`heapless`](https://docs.rs/heapless) so memory use stays bounded and
   predictable.
+- **Size the radio heap**: `esp-radio` needs a global heap from
+  [`esp-alloc`](https://docs.rs/esp-alloc), so the no-`alloc` rule does not hold
+  for firmware that uses Wi-Fi, BLE, or IEEE 802.15.4. The driver allocates most
+  of its buffers at runtime, and peak use grows during a Wi-Fi transmit burst or
+  a burst of BLE traffic. Wi-Fi data buffers must stay in internal memory, so
+  adding PSRAM to the heap does not lower the internal-memory peak. Measure the
+  peak with the `internal-heap-stats` feature of `esp-alloc`, then reserve
+  headroom above it. When an allocation fails, BLE panics with an `out of memory`
+  message that reports the free internal heap.
 - **Detect stack overflows**: On ARM Cortex-M targets, use
   [`flip-link`](https://github.com/knurling-rs/flip-link) as the linker wrapper.
   `flip-link` puts the stack at the start of RAM so a stack overflow triggers
@@ -170,7 +243,9 @@ before you flash hardware.
 - **Wokwi CI simulation**: Define the board circuit in `diagram.json` and
   `wokwi.toml`. Use [`wokwi-cli`](https://docs.wokwi.com/wokwi-ci/cli-installation)
   with YAML test scenarios (`wait-serial` and `set-control`) to automate smoke
-  checks in CI. Use a Cargo feature flag (for example,
+  checks in CI. `wokwi-cli` reads its API token from the `WOKWI_CLI_TOKEN`
+  environment variable, so store the token as a repository secret and map it
+  into that variable on the job step. Use a Cargo feature flag (for example,
   `--no-default-features --features sim`) for peripherals that the simulator
   cannot emulate.
 - **Desktop simulator**: Compile the same `no_std` UI and application crates
@@ -187,8 +262,16 @@ before you flash hardware.
 - Add a CI job that compiles the firmware crate for every embedded target with
   `cargo build --release --locked` and tracks flash and RAM usage.
 - For hardware-in-the-loop (HIL) checks, use
-  [`defmt-test`](https://github.com/knurling-rs/defmt-test) with `probe-rs` to
-  start unit tests directly on target silicon.
+  [`embedded-test`](https://github.com/probe-rs/embedded-test) 0.7.x with
+  `probe-rs run`. The harness reads the test list from the ELF file, flashes the
+  tests in one go, and resets the device between test cases. It supports Arm,
+  RISC-V, and Xtensa targets, and `esp-hal` uses it for its own HIL suite. Set
+  `harness = false` on the test target and add the `-Tembedded-test.x` link
+  argument that the harness documentation gives.
+- `defmt-test` is no longer the recommended harness. It moved into the
+  [`defmt`](https://github.com/knurling-rs/defmt) repository, and the standalone
+  [`knurling-rs/defmt-test`](https://github.com/knurling-rs/defmt-test)
+  repository is archived.
 
 ## Release artifacts and compliance
 
@@ -209,6 +292,9 @@ before you flash hardware.
 - [Embassy documentation](https://embassy.dev/book/)
 - [RTIC book](https://rtic.rs/)
 - [avr-hal repository](https://github.com/Rahix/avr-hal)
+- [`avr-none` platform support](https://doc.rust-lang.org/rustc/platform-support/avr-none.html)
+- [esp-radio documentation](https://docs.rs/esp-radio)
+- [embedded-test harness](https://github.com/probe-rs/embedded-test)
 - [probe-rs documentation](https://probe.rs/docs/)
 - [defmt book](https://defmt.ferrous-systems.com/)
 - [Wokwi CLI documentation](https://docs.wokwi.com/wokwi-ci/cli-installation)
