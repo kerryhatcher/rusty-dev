@@ -90,8 +90,8 @@ cargo test --doc --all-features --locked   # omit if package has no library targ
 
 ## Dependencies & Supply Chain Security
 
-- **Minimal dependencies**: If 30–50 lines of `std` code suffice, avoid adding a crate. Disable default features when only a subset is needed (`default-features = false`). Prefer pure-Rust backends (`rustls`, `miniz_oxide`, `gix`) over C `-sys` wrappers.
-- **Minimum publication age**: Set `global-min-publish-age = "7 days"` in `.cargo/config.toml` (Cargo 1.100+) and `cooldown` in `.github/dependabot.yml` with grouped minor/patch updates.
+- **Minimal dependencies**: If 30–50 lines of `std` code suffice, avoid adding a crate. Disable default features when only a subset is needed (`default-features = false`). Prefer pure-Rust backends (`miniz_oxide`, `gix`) over C `-sys` wrappers. For TLS, `rustls` is Rust, but its default `aws-lc-rs` provider builds C code and needs a C/C++ compiler.
+- **Minimum publication age**: Set `global-min-publish-age = "7 days"` in the `[registry]` table of `.cargo/config.toml` (Cargo 1.100+) and `cooldown` in `.github/dependabot.yml` with grouped minor/patch updates. The age filters only new selections: `Cargo.lock` entries are kept, but a plain `cargo update` can still downgrade or fail on a locked version younger than the age ([cargo#17642](https://github.com/rust-lang/cargo/issues/17642)), so review the lockfile diff. `cargo install` ignores the age; pin `cargo install --locked tool@x.y.z`, which uses the published lockfile only when the package has one. `registries.<name>.min-publish-age` overrides the age for one registry.
 - **Four-layer verification**:
   1. `cargo audit` — RustSec advisories on `Cargo.lock` (and `cargo audit bin` on `cargo-auditable` binaries).
   2. `cargo deny check` — Advisories, SPDX license allowlist, banned crates (e.g. `openssl-sys`), wildcards, `std`-replacements, and allowed sources (`crates.io` only).
@@ -104,7 +104,7 @@ For `deny.toml`, `supply-chain/config.toml`, `.github/dependabot.yml`, `SECURITY
 
 ## CI/CD, Releases & Governance
 
-- **CI workflow**: Split `test` (Linux/macOS/Windows matrix), `lint & doc`, `msrv`, `semver` (libraries), `security`, and `vet` into parallel jobs. Default `permissions: { contents: read }`, set `persist-credentials: false`, pin every GitHub Action to a full 40-character commit SHA, and include `merge_group` + weekly `schedule` triggers.
+- **CI workflow**: Split `test` (Linux/macOS/Windows matrix), `lint & doc`, `msrv`, `semver` (libraries), `security`, and `vet` into parallel jobs. Default `permissions: { contents: read }`, set `persist-credentials: false`, pin every GitHub Action to a full 40-character commit SHA (tags are mutable: in March 2026 attackers moved 76 of 77 `trivy-action` tags to credential-stealing code, `CVE-2026-33634`), and include `merge_group` + weekly `schedule` triggers.
 - **Conventional Commits**: Enforce via `pr-title.yml` and squash-merge using PR title only (`PR_TITLE` + `BLANK` body). Use `!` in the header (`feat!:`, `refactor(api)!:`) for breaking changes; never rely solely on a `BREAKING CHANGE:` footer.
 - **Automated releases**: Use `release-plz` with OIDC Trusted Publishing to crates.io (no long-lived `CARGO_REGISTRY_TOKEN`). Never manually edit `version` in `Cargo.toml` or `CHANGELOG.md`.
 - **Release artifacts**: Build with `cargo-auditable` and `--locked`; publish SHA-256 checksums, a CISA 2026-compliant SBOM, and SLSA build provenance attestations.
