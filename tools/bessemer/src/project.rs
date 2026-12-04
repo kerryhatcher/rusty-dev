@@ -846,7 +846,7 @@ fn check_workflow_yaml_depth(text: &str) -> Result<(), String> {
     while let Some(event) = parser.next_event() {
         match event.map_err(|e| e.to_string())?.0 {
             Event::DocumentStart(_) => anchors.clear(),
-            Event::SequenceStart(anchor, _) | Event::MappingStart(anchor, _) => {
+            Event::SequenceStart(anchor, tag) | Event::MappingStart(anchor, tag) => {
                 if open.len() >= MAX_WORKFLOW_YAML_DEPTH {
                     return Err(format!(
                         "YAML nesting exceeds {MAX_WORKFLOW_YAML_DEPTH} collections"
@@ -856,7 +856,8 @@ fn check_workflow_yaml_depth(text: &str) -> Result<(), String> {
                     anchor,
                     size: 1,
                     height: 1,
-                    bytes: 0,
+                    // Each alias clones the tag with the node, so it counts too.
+                    bytes: tag_bytes(tag.as_deref()),
                 });
             }
             Event::SequenceEnd | Event::MappingEnd => {
@@ -869,8 +870,9 @@ fn check_workflow_yaml_depth(text: &str) -> Result<(), String> {
                     )?;
                 }
             }
-            Event::Scalar(value, _, anchor, _) => {
-                let node = (1, 0, value.len() as u64);
+            Event::Scalar(value, _, anchor, tag) => {
+                check_tagged_scalar(&value, tag.as_deref())?;
+                let node = (1, 0, value.len() as u64 + tag_bytes(tag.as_deref()));
                 finish_yaml_node(&mut open, &mut anchors, anchor, node)?;
             }
             Event::Alias(id) => {
@@ -883,17 +885,45 @@ fn check_workflow_yaml_depth(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The first scalar that Saphyr could not resolve, such as `!!bool invalid`.
-fn has_bad_value(node: &saphyr::YamlOwned) -> bool {
-    use saphyr::YamlOwned;
-    match node {
-        YamlOwned::BadValue => true,
-        YamlOwned::Sequence(items) => items.iter().any(has_bad_value),
-        YamlOwned::Mapping(map) => map
-            .iter()
-            .any(|(k, v)| has_bad_value(k) || has_bad_value(v)),
-        YamlOwned::Tagged(_, inner) => has_bad_value(inner),
-        _ => false,
+fn tag_bytes(tag: Option<&saphyr_parser::Tag>) -> u64 {
+    tag.map_or(0, |t| (t.handle.len() + t.suffix.len()) as u64)
+}
+
+/// Reject a scalar whose core-schema tag does not fit its text, such as `!!bool invalid`.
+/// Saphyr turns these into `BadValue`, but its resolver is stricter than YAML for valid
+/// text such as `!!bool False` or `!!int 0x10`, so the check is done here instead.
+fn check_tagged_scalar(value: &str, tag: Option<&saphyr_parser::Tag>) -> Result<(), String> {
+    let Some(tag) = tag.filter(|t| t.is_yaml_core_schema()) else {
+        return Ok(());
+    };
+    let text = value.trim();
+    let ok = match tag.suffix.as_str() {
+        "bool" => matches!(text, "true" | "True" | "TRUE" | "false" | "False" | "FALSE"),
+        "int" => {
+            let digits = text.trim_start_matches(['+', '-']);
+            let (radix, body) = if let Some(h) = digits.strip_prefix("0x") {
+                (16, h)
+            } else if let Some(o) = digits.strip_prefix("0o") {
+                (8, o)
+            } else {
+                (10, digits)
+            };
+            !body.is_empty() && body.chars().all(|c| c.is_digit(radix))
+        }
+        "float" => {
+            let lower = text.trim_start_matches(['+', '-']).to_ascii_lowercase();
+            matches!(lower.as_str(), ".inf" | ".nan") || text.parse::<f64>().is_ok()
+        }
+        _ => true,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(format!(
+            "YAML value `{}` does not match its tag !!{}",
+            text.chars().take(40).collect::<String>(),
+            tag.suffix
+        ))
     }
 }
 
@@ -916,10 +946,6 @@ fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workf
             Ok(text) => match check_workflow_yaml_depth(&text)
                 .and_then(|()| saphyr::YamlOwned::load_from_str(&text).map_err(|e| e.to_string()))
             {
-                Ok(docs) if docs.iter().any(has_bad_value) => errors.push((
-                    rel,
-                    "YAML has a value that does not match its tag".to_string(),
-                )),
                 Ok(mut docs) if docs.len() == 1 => out.push(Workflow {
                     path: rel,
                     doc: docs.remove(0),
@@ -1319,6 +1345,33 @@ mod tests {
             bad_err.1.contains("does not match its tag"),
             "{}",
             bad_err.1
+        );
+    }
+
+    #[test]
+    fn valid_tagged_scalars_load_and_tag_bytes_are_bounded() {
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        write(
+            &d,
+            ".github/workflows/ok.yml",
+            "env:\n  A: !!bool False\n  B: !!int 0x10\n  C: !!float .inf\n  D: !!str anything\n",
+        );
+        // A long tag on an anchored node, repeated by aliases.
+        let tag = "t".repeat(900_000);
+        let big = format!(
+            "a: &s !<tag:example.com,2026:{tag}> x\nb: [{}]\n",
+            vec!["*s"; 20].join(", ")
+        );
+        write(&d, ".github/workflows/big.yml", &big);
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.workflows.len(), 1);
+        assert!(p.workflows[0].path.ends_with("ok.yml"));
+        assert_eq!(p.parse_errors.len(), 1);
+        assert!(
+            p.parse_errors[0].1.contains("bytes of text"),
+            "{}",
+            p.parse_errors[0].1
         );
     }
 
