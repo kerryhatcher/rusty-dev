@@ -320,19 +320,26 @@ jobs:
       - name: Release profile matches the extraction
         run: |
           set -euo pipefail
-          crate=gate   # the name of the verified crate
-          # The extraction below uses the dev profile. Check both profiles for
-          # the verified crate only. Other crates can set their own profile.
-          dev="$(cargo build --lib --locked -v --target-dir "${RUNNER_TEMP}/dev" 2>&1 | grep -F -- "--crate-name ${crate} " || true)"
-          rel="$(cargo build --release --lib --locked -v --target-dir "${RUNNER_TEMP}/rel" 2>&1 | grep -F -- "--crate-name ${crate} " || true)"
-          if grep -q 'overflow-checks=off' <<<"${dev}"; then
-            echo "The dev profile has overflow checks off, so extraction wraps" >&2
-            exit 1
-          fi
-          if ! grep -q 'overflow-checks=on' <<<"${rel}"; then
-            echo "The release profile has overflow checks off" >&2
-            exit 1
-          fi
+          . ./versions.env
+          # The unit graph lists the effective profile of each root unit.
+          # The extraction below uses the dev profile, which checks overflow.
+          check() {  # $1 = cargo profile flag, $2 = expected overflow_checks
+            cargo "+${RUST_NIGHTLY}" build $1 --lib --locked --unit-graph -Z unstable-options > "${RUNNER_TEMP}/graph.json"
+            python3 -I - "$2" "${RUNNER_TEMP}/graph.json" <<'PY'
+          import json, sys
+          want = sys.argv[1] == "true"
+          graph = json.load(open(sys.argv[2]))
+          roots = [graph["units"][i] for i in graph["roots"]]
+          if not roots:
+              sys.exit("no root unit found")
+          for unit in roots:
+              got = unit["profile"]["overflow_checks"]
+              if got != want:
+                  sys.exit(f"{unit['target']['name']}: overflow_checks is {got}, expected {want}")
+          PY
+          }
+          check "" true
+          check "--release" true
       - name: Extract and compare
         run: |
           set -euo pipefail
@@ -389,20 +396,19 @@ Notes:
   request that changes the verified crate, `proofs/`, or `versions.env`, and on
   `main`. A required check cannot be skipped by a `paths:` filter, so use a
   change-detection job as in [CI/CD pipeline](ci-cd.md).
-- The step "Release profile matches the extraction" reads the verbose output
-  of a dev build and of a release build. Cargo prints `-C overflow-checks=on`
-  or `-C overflow-checks=off` only when the profile sets the value. A local test
-  found `overflow-checks=on` for a release profile that sets
-  `overflow-checks = true`, and `overflow-checks=off` for a dev profile that
-  sets `overflow-checks = false`. In both profiles the default prints nothing.
-  The step captures the output before it searches, so that `grep -q` does not
-  close the pipe while Cargo writes. The `--crate-name` filter limits the check
-  to the verified crate, because another crate can set its own profile. This
-  step was not tested in CI.
+- The step "Release profile matches the extraction" reads the effective profile
+  of the root unit from `cargo build --unit-graph`. This option needs a nightly
+  Cargo (`-Z unstable-options`). The step fails if the build fails or no root
+  unit exists. Build dependencies and other crates are not root units, so their
+  profiles do not count. A local test on a one-crate project showed
+  `overflow_checks` as `false` for the default release profile, `true` after
+  `overflow-checks = true`, and `true` for the dev profile. The step script ran
+  locally and failed or passed as expected in both cases. It was not tested in
+  CI.
 - If you extract with `--release` (`charon cargo … -- --release`) and the release
   profile has overflow checks off, the proof is about wrapping arithmetic. That
   is a valid choice if the code is meant to wrap. Then replace this step with a
-  check that the release profile has no `overflow-checks=on`, and state the
+  check that `overflow_checks` is false for the release profile, and state the
   choice in `VERIFICATION.md`.
 - The axiom check was tested with `sorry`, which it finds. It was not tested
   with a plain `axiom` declaration.
