@@ -69,6 +69,28 @@ vet:
 geiger:
     -cargo geiger
 
+# Verified core only. Extract the Rust code to Lean. See formal-verification.md.
+# Use -p to select the verified crate, so that only that crate is extracted.
+extract:
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
+    rm -rf target/lean-fresh
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    # Remove old generated files, but keep the handwritten model files.
+    find proofs/Gate/Code -type f ! -name FunsExternal.lean ! -name TypesExternal.lean -delete
+    cp -r target/lean-fresh/Gate/Code/. proofs/Gate/Code/
+
+# Verified core only. Extract again into a fresh directory and compare it with
+# the committed files. This finds new, changed, and removed generated files.
+drift:
+    rm -rf target/lean-fresh
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    diff -r -x FunsExternal.lean -x TypesExternal.lean target/lean-fresh/Gate/Code proofs/Gate/Code
+
+# Verified core only. Build the proofs. A warning or a sorry fails the build.
+prove:
+    cd proofs && lake build --wfail
+
 # Start all checks. The command stops if a recipe fails.
 ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 ```
@@ -81,6 +103,11 @@ ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 - The recipes use `--locked` where applicable. Thus, local checks use the same
   dependency versions as CI.
 - `just ci` stops when a check fails.
+- `just ci` does not run `extract` or `prove`. A project with a verified core
+  must also pass `just drift` (which shows a difference between the Rust code
+  and the committed Lean files) and `just prove`. Run `just extract` to update
+  the generated files. The axiom allow-list runs in CI only. Refer to
+  [Formal verification](formal-verification.md#ci).
 
 Add [`rust-toolchain.toml`](scaffolding.md#toolchain-pinning-rust-toolchaintoml)
 to the repository. When you first use Cargo, `rustup` installs the compiler,
@@ -98,7 +125,8 @@ instructions in Claude Code, add `@AGENTS.md` to `CLAUDE.md`.
 ## Checks
 
 Start the checks with `just ci` before you report that a change is complete.
-The command stops when a check fails. Use `just fmt` to check the format.
+The command stops when a check fails. If the project has a verified core, also
+run `just drift` and `just prove`, because `just ci` does not run them. Use `just fmt` to check the format.
 Use `just fmt-fix` to change the format.
 
 ## Project requirements

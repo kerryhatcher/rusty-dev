@@ -17,7 +17,13 @@ add `GOVERNANCE.md`. Include this information.
 - Set expert review requirements in `CODEOWNERS`. Include workflows, dependency
   policy, security policy, cryptography, authentication, and `unsafe` or FFI modules.
   Examples of paths are `.github/workflows/`, `deny.toml`, `supply-chain/`,
-  and `SECURITY.md`.
+  and `SECURITY.md`. For a verified core, add the theorem statements
+  (`proofs/**/Spec.lean` and `statements.lock`), the external model files
+  (`FunsExternal.lean` and `TypesExternal.lean`), `versions.env`, and
+  `VERIFICATION.md`.
+- AI tools can write proofs, because the Lean kernel checks them. A person must
+  review each theorem statement, each precondition, and each `axiom`. Do not
+  accept an AI-only review of a specification.
 - Name the release and security roles. Use team accounts and role email
   addresses. Record an emergency access procedure with a time limit and a
   log of each use.

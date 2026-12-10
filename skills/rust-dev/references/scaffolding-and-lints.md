@@ -143,6 +143,32 @@ geiger:
 ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 ```
 
+Verified core only (see `formal-verification.md`). `ci` does not run these. Add them
+to the `justfile` and run `drift` and `prove` after `ci`:
+
+```just
+# Extract the verified crate to Lean (the crate name `gate` is an example).
+# Use -p to select the verified crate in a workspace.
+extract:
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
+    rm -rf target/lean-fresh
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    # Remove old generated files, but keep the handwritten model files.
+    find proofs/Gate/Code -type f ! -name FunsExternal.lean ! -name TypesExternal.lean -delete
+    cp -r target/lean-fresh/Gate/Code/. proofs/Gate/Code/
+
+# Extract again into a fresh directory and compare it with the committed files.
+drift:
+    rm -rf target/lean-fresh
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    diff -r -x FunsExternal.lean -x TypesExternal.lean target/lean-fresh/Gate/Code proofs/Gate/Code
+
+# Build the proofs; a warning or a sorry fails the build.
+prove:
+    cd proofs && lake build --wfail
+```
+
 ## `AGENTS.md` and `CLAUDE.md`
 
 Put coding-agent instructions in `AGENTS.md` (and `@AGENTS.md` in `CLAUDE.md` if using Claude Code):

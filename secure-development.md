@@ -60,6 +60,7 @@ Edition 2024 Rust projects.
 | Each change | Get an independent review. Check the format, Clippy lints, tests, and locked dependencies. | Pull request, CI results, and review record |
 | Change to a trust boundary | Add negative tests and `proptest` checks. Add `cargo-fuzz` targets for parsers and decoders. | Tests, fuzz corpus, and scheduled fuzz tests |
 | `unsafe` or FFI change | Get Code Owner review. Document the invariant in a `// SAFETY:` comment. Use Miri, sanitizers, or Kani. | Review approval and job log |
+| Verified core change | Get Code Owner review of theorem statements, preconditions, and axioms. Run the drift job and the proof job. Refer to [Formal verification](formal-verification.md). | Review approval, job logs, and `VERIFICATION.md` |
 | Dependency or workflow change | Examine licenses, sources, advisories, and minimum publication age. Update the audit records. Check workflows with `zizmor`. | Pull request, `deny.toml`, and `supply-chain/` |
 | Release | Build with `cargo-auditable` and `--locked`. Publish with OIDC. Add an SBOM, SHA-256 checksums, and SLSA provenance. | Protected release workflow and release files |
 | Incident or defect | Assess the defect. Correct the cause. Coordinate disclosure with GitHub and RustSec. | Advisory and regression test |
@@ -81,6 +82,10 @@ Select the test method for the type of failure.
   defects in `unsafe` Rust. Use LLVM sanitizers (`ASAN`, `TSAN`, and `UBSAN`)
   at C interfaces. Use [Kani](https://model-checking.github.io/kani/) to check
   for panics and undefined behavior in critical state machines that the model covers.
+- To prove a small safe function correct for all inputs, use a verified core
+  with Charon, Aeneas, and Lean 4. The Lean kernel checks the proof. The proof
+  does not cover side channels, the compiler, or code that is not extracted.
+  Refer to [Formal verification](formal-verification.md).
 
 ## Rust-specific policy decisions
 
@@ -103,7 +108,7 @@ The NIST SSDF has four groups. The table shows controls for each group.
 | --- | --- |
 | **Prepare the Organization (PO)** | Roles and procedures in `GOVERNANCE.md`, `SECURITY.md`, `AGENTS.md`, and `CODEOWNERS`. Threat model, lints, MSRV, and `unsafe` policy. |
 | **Protect the Software (PS)** | Rulesets, multi-factor authentication, Push Protection, full commit SHAs for actions, `zizmor`, read-only tokens, and crates.io OIDC Trusted Publishing |
-| **Produce Well-Secured Software (PW)** | Safe defaults, Edition 2024, Clippy, `proptest`, `cargo-fuzz`, Miri, and Kani. Dependency audits, minimum publication age, `cargo-auditable`, an SBOM, and SLSA provenance. |
+| **Produce Well-Secured Software (PW)** | Safe defaults, Edition 2024, Clippy, `proptest`, `cargo-fuzz`, Miri, and Kani. An optional verified core with Lean 4 proofs. Dependency audits, minimum publication age, `cargo-auditable`, an SBOM, and SLSA provenance. |
 | **Respond to Vulnerabilities (RV)** | Private reports, CRA and service-level deadlines, scheduled scans, `cargo audit bin`, RustSec disclosure, and regression tests |
 
 ## Source documents
@@ -113,4 +118,5 @@ The NIST SSDF has four groups. The table shows controls for each group.
 - [CISA Secure by Design](https://www.cisa.gov/securebydesign)
 - [Rust Fuzz Book](https://rust-fuzz.github.io/book/)
 - [Kani Rust Verifier](https://model-checking.github.io/kani/)
+- [Formal verification](formal-verification.md)
 - [The Rustonomicon: Unsafe Rust](https://doc.rust-lang.org/nomicon/)

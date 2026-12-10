@@ -202,6 +202,10 @@ my-crate/
   aeneas -backend lean gate.llbc -dest proofs -subdir /Gate/Code -split-files -namespace Gate
   ```
 
+  In a workspace with more than one crate, select the verified crate with
+  `charon cargo … -- -p <crate>`. Otherwise Charon extracts every member to the
+  same file. The `-p` option was not tested.
+
 ## Pins and upgrades
 
 Aeneas and Charon publish only nightly builds, and every release on the Aeneas
@@ -345,7 +349,8 @@ jobs:
           set -euo pipefail
           charon cargo --preset=aeneas --dest-file="${RUNNER_TEMP}/gate.llbc"
           aeneas -backend lean "${RUNNER_TEMP}/gate.llbc" -dest "${RUNNER_TEMP}/out" -subdir /Gate/Code -split-files -namespace Gate
-          diff -r "${RUNNER_TEMP}/out/Gate/Code" proofs/Gate/Code
+          # The two External files are handwritten models, so they are not compared.
+          diff -r -x FunsExternal.lean -x TypesExternal.lean "${RUNNER_TEMP}/out/Gate/Code" proofs/Gate/Code
 ```
 
 **Proof job.** It builds the Lean project, fails on `sorry` and on any warning,
@@ -504,7 +509,8 @@ the preconditions; targets other than x86-64 Linux.
 
 ## How to check
 
-`just verify` runs the drift job and the proof job locally.
+`just extract` extracts the code again. `just drift` compares a fresh
+extraction with the committed files. `just prove` builds the proofs.
 ```
 
 ## Checklist

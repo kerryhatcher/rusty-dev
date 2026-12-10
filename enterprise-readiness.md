@@ -44,6 +44,7 @@ for production infrastructure, complete stages 4 and 5.
 | `GOVERNANCE.md` | Project lead | Decision rules, maintainer roles, crates.io team ownership, and emergency access |
 | `CONTRIBUTING.md`, `AGENTS.md`, and `CODEOWNERS` | Maintainers | Local checks, instructions for contributors and coding agents, license terms, and mandatory reviews |
 | `CHANGELOG.md` and release notes | `release-plz` | Changes that affect users, MSRV changes, migration steps, and security fixes |
+| `VERIFICATION.md` | Security lead | For a verified core: the proved theorems, their preconditions, every axiom, the trusted base, and what is out of scope. Refer to [Formal verification](formal-verification.md). |
 | `docs/security/` | Security lead | Threat model, cryptography (such as `rustls` and `zeroize`), `unsafe` code, foreign function interfaces, and deployment controls |
 
 Do not publish a personal email address or phone number without consent. Use
@@ -87,6 +88,9 @@ For each production release, publish and keep these records.
 5. **CI and audit results.** Include successful test logs for each platform.
    Include results from `cargo-deny` and `cargo-audit`. Give the records of
    `cargo-vet` exemptions and their time limits.
+6. **Verification records (verified core only).** Include `VERIFICATION.md`,
+   the log of the drift job and the proof job, and the pins in `versions.env`.
+   Refer to [Formal verification](formal-verification.md).
 
 ## Apply the controls to a project
 
@@ -129,7 +133,8 @@ attestations with `actions/attest-build-provenance@v4`.
 ### 6. Tests and incident response
 
 Select tests that apply to the threat model. Tools include `proptest`,
-`cargo-fuzz`, `cargo-mutants`, Miri, and Kani. Do an exercise for private
+`cargo-fuzz`, `cargo-mutants`, Miri, and Kani. For a small safe core that must
+be correct for all inputs, add Lean proofs. Do an exercise for private
 disclosure and RustSec submission. Review `cargo-vet` and `deny.toml`
 expiration dates each quarter. Add a regression check after each incident.
 

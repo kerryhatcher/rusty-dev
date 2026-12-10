@@ -86,6 +86,14 @@ msrv:
     cargo msrv verify
 ```
 
+## Exception for a verified core
+
+A verified core (see [Formal verification](formal-verification.md)) uses a
+second Rust toolchain: the nightly that Charon needs to extract the code. It is
+not the MSRV and not the toolchain in `rust-toolchain.toml`. Use it only in the
+extraction step, and pin it in `versions.env`. The crate must still build on the
+MSRV, and the MSRV job does not change.
+
 ## Enforcing MSRV in CI
 
 The CI job starts the full test suite on the toolchain in `rust-version`. It
