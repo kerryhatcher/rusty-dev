@@ -1,0 +1,5 @@
+4335abe22f198024adb9851d6904fa6073a9c02158248e8bb4c6761ac32f2465  theorem level_reached_spec (l1 l2 l3 : Bool) : gate.level_reached l1 l2 l3 ⦃ r => r.val ≤ 3 ∧ (1 ≤ r.val ↔ l1 = true) ∧ (2 ≤ r.val ↔ l1 = true ∧ l2 = true) ∧ (r.val = 3 ↔ l1 = true ∧ l2 = true ∧ l3 = true) ⦄
+1b154fc1c69b80cb81b35c83e1c94a4634f557678fc0867a2bbdf762e322335f  theorem blocking_never_spec (e w : U32) : gate.blocking gate.Threshold.Never e w ⦃ r => r.val = 0 ⦄
+87f8363a0a6709ca79b5a16e5abaff2b105c6ef1994a163d94ba5bd7b8504d43  theorem blocking_error_spec (e w : U32) : gate.blocking gate.Threshold.Error e w ⦃ r => r.val = e.val ⦄
+f03aede150fbc5949a83eb307fc11e6fb187cda035fa40cb0477990147d0989f  theorem blocking_warn_spec (e w : U32) (h : e.val + w.val ≤ U32.max) : gate.blocking gate.Threshold.Warn e w ⦃ r => r.val = e.val + w.val ⦄
+304b92bf65eefe2e01d72af3ccb543518108797b0fea843448320056f6306a8b  theorem gate_passed_error_spec (e w : U32) : gate.gate_passed gate.Threshold.Error e w ⦃ r => (r = true ↔ e.val = 0) ⦄

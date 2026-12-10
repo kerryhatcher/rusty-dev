@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::config::{Config, FailOn};
+use crate::gate;
 use crate::project::Project;
 use crate::report::{Gate, ProjectInfo, Report, SCHEMA_VERSION, Summary, TierScore};
 use crate::rule::{Finding, GUIDE_BASE, Outcome, Rule, Severity, Status, Tier};
@@ -181,14 +182,8 @@ fn build_report(project: &Project, config: &Config, findings: Vec<Finding>) -> R
         }
     };
     let scores = [counts(Tier::L1), counts(Tier::L2), counts(Tier::L3)];
-    let mut level_reached = 0u8;
-    for s in &scores {
-        if s.passed == s.total {
-            level_reached = s.tier.number();
-        } else {
-            break;
-        }
-    }
+    let full = |s: &TierScore| gate::tier_full(s.passed, s.total);
+    let level_reached = gate::level_reached(full(&scores[0]), full(&scores[1]), full(&scores[2]));
 
     let mut summary = Summary::default();
     for f in &findings {
@@ -223,11 +218,12 @@ fn build_report(project: &Project, config: &Config, findings: Vec<Finding>) -> R
 }
 
 fn gate_for(config: &Config, summary: &Summary, level: u8) -> Gate {
-    let blocking = match config.fail_on {
-        FailOn::Never => 0,
-        FailOn::Error => summary.errors,
-        FailOn::Warn => summary.errors + summary.warnings,
+    let threshold = match config.fail_on {
+        FailOn::Never => gate::Threshold::Never,
+        FailOn::Error => gate::Threshold::Error,
+        FailOn::Warn => gate::Threshold::Warn,
     };
+    let blocking = gate::blocking(threshold, summary.errors, summary.warnings);
     if blocking > 0 {
         Gate {
             passed: false,
