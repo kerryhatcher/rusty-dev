@@ -202,6 +202,10 @@ my-crate/
   aeneas -backend lean gate.llbc -dest proofs -subdir /Gate/Code -split-files -namespace Gate
   ```
 
+  In a workspace with more than one crate, select the verified crate with
+  `charon cargo … -- -p <crate>`. Otherwise Charon extracts every member to the
+  same file. The `-p` option was not tested.
+
 ## Pins and upgrades
 
 Aeneas and Charon publish only nightly builds, and every release on the Aeneas
