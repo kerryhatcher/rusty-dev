@@ -34,6 +34,7 @@ long-established guideline set of its own, so teams map existing ones.
 |--------|-------------------|-------|
 | [MISRA C:2025 Addendum 6](https://misra.org.uk/publications/) | MISRA's assessment of how the MISRA C guidelines apply to Rust | Listed as "MISRA C:2025 – Addendum 6 (MISRA C:2025 ADD6)". The listing gives no publication date. Read the PDF before you cite a rule. |
 | [MISRust](https://arxiv.org/abs/2605.23490) (arXiv:2605.23490) | A rule-by-rule mapping of all 179 MISRA C++:2023 guidelines to Rust | Published in SAFECOMP 2026 (LNCS vol. 16868). The arXiv text is a preprint that has not been peer reviewed. The mapping is on [GitHub](https://github.com/embedded-software-laboratory/MISRust). |
+| [Safety-Critical Rust Coding Guidelines](https://coding-guidelines.arewesafetycriticalyet.org/) | Coding guidelines for safety-critical Rust, developed by the Safety-Critical Rust Consortium | Published as documentation version 0.1, grouped by language area (types, ownership, concurrency, unsafety, FFI, and others), with standards matrices and a deviation-process page that is only a heading so far. Source: [rustfoundation/safety-critical-rust-coding-guidelines](https://github.com/rustfoundation/safety-critical-rust-coding-guidelines). The guideline text was not reviewed here. |
 | [Ferrocene Language Specification](https://rust-lang.github.io/fls) | A document that describes aspects of the Rust language for toolchain use | Maintained in [rust-lang/fls](https://github.com/rust-lang/fls). Use it to trace a guideline to a language construct. |
 
 ### What MISRust found
@@ -146,7 +147,7 @@ topics. They stay out of this guide until someone confirms them against the
 publisher's text.
 
 - The content of SAE JA1020, and its relation to ISO 26262 and DO-178C.
-- The Safety-Critical Rust Consortium coding guidelines.
+- The content of individual Safety-Critical Rust Consortium guidelines and their standards matrices.
 - Sector standards: IEC 61508, ISO 26262, ISO 21448, DO-178C and its
   supplements, IEC 62304, NASA NPR 7150.2, ECSS-E-ST-40C, and ASPICE 4.0.
 - The exact content of MISRA C:2025 Addendum 6 and its split between safe and
