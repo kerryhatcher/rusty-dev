@@ -151,14 +151,18 @@ to the `justfile` and run `drift` and `prove` after `ci`:
 # Use -p to select the verified crate in a workspace.
 extract:
     charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
-    aeneas -backend lean target/gate.llbc -dest proofs -subdir /Gate/Code -split-files -namespace Gate
+    rm -rf target/lean-fresh
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    # Remove old generated files, but keep the handwritten model files.
+    find proofs/Gate/Code -type f ! -name FunsExternal.lean ! -name TypesExternal.lean -delete
+    cp -r target/lean-fresh/Gate/Code/. proofs/Gate/Code/
 
 # Extract again into a fresh directory and compare it with the committed files.
 drift:
     rm -rf target/lean-fresh
     charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
     aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
-    diff -r target/lean-fresh/Gate/Code proofs/Gate/Code
+    diff -r -x FunsExternal.lean -x TypesExternal.lean target/lean-fresh/Gate/Code proofs/Gate/Code
 
 # Build the proofs; a warning or a sorry fails the build.
 prove:
