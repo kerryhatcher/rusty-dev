@@ -18,7 +18,7 @@ TLS (`rustls`).
 | Database access | [`sqlx`](https://docs.rs/sqlx) | Async SQL with compile-time query checks and embedded migrations. |
 | Telemetry | [`tracing`](https://docs.rs/tracing) and [`tracing-subscriber`](https://docs.rs/tracing-subscriber) | Structured JSON logs and span-aware async diagnostics. |
 | OpenAPI specification | [`utoipa`](https://docs.rs/utoipa) | Derive OpenAPI schemas from Rust request and response structs. |
-| Outbound HTTP client | [`reqwest`](https://docs.rs/reqwest) | Use `default-features = false` with `rustls` (on `0.13+`, plus `ClientBuilder::tls_backend_rustls()` if another dependency can enable `native-tls`) or `rustls-tls` (on `0.12`, plus `use_rustls_tls()`), and share one `Client` across handlers. |
+| Outbound HTTP client | [`reqwest`](https://docs.rs/reqwest) | Reqwest 0.13 defaults to rustls; share one `Client` across handlers. If disabling default features, enable `rustls` explicitly; use `ClientBuilder::tls_backend_rustls()` if another dependency can enable `native-tls`. |
 
 ## Application structure and shared state
 
@@ -42,6 +42,12 @@ in-flight requests during deployments. `TimeoutLayer` bounds only the service
 response future after Hyper parses request headers—it does not protect against
 clients that send incomplete request headers or bound a streaming response body
 after headers are returned. Enforce header read timeouts at a reverse proxy.
+
+Enable the example’s middleware features in `Cargo.toml`:
+
+```toml
+tower-http = { version = "0.7", features = ["trace", "compression-gzip", "timeout", "limit"] }
+```
 
 ```rust
 use axum::{routing::get, Router};
@@ -85,8 +91,11 @@ pub async fn serve(addr: SocketAddr) -> std::io::Result<()> {
     let middleware = ServiceBuilder::new()
         .layer(TraceLayer::new_for_http())
         .layer(CompressionLayer::new())
-        .layer(TimeoutLayer::new(Duration::from_secs(30)))
-        .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024));
+        .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024))
+        .layer(TimeoutLayer::with_status_code(
+            axum::http::StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(30),
+        ));
 
     let app = Router::new()
         .route("/healthz", get(health))
@@ -99,6 +108,16 @@ pub async fn serve(addr: SocketAddr) -> std::io::Result<()> {
 }
 ```
 
+`ServiceBuilder` processes requests in the order shown: the body limit wraps the
+timeout, and tracing observes responses from both. The timeout returns HTTP 408.
+For total body transfer deadlines, consider tower-http’s `RequestBodyDeadlineLayer`
+and `ResponseBodyDeadlineLayer`; they apply while bodies are polled, not while
+reading headers. Set header read timeouts at the reverse proxy. Bound concurrent
+requests at the proxy or, when using `Router::layer`, with one
+`tower::limit::GlobalConcurrencyLimitLayer` (enable Tower’s `limit` feature).
+Axum applies layers to routes separately; this layer shares its semaphore across
+them. Configure backpressure and overload handling for the chosen placement.
+
 Add explicit liveness (`/healthz`) and readiness (`/readyz`) endpoints. Make the
 readiness endpoint check database connectivity with a short timeout.
 
@@ -109,7 +128,8 @@ enum that maps domain errors to [RFC 9457](https://datatracker.ietf.org/doc/html
 Problem Details (`application/problem+json`).
 
 - Include `type`, `title`, `status`, and `detail` fields in client error
-  responses.
+  responses. An omitted `type` defaults to `about:blank`; optional `instance`
+  identifies a specific occurrence, and extension members can carry additional details.
 - Record internal stack traces, SQL errors, and upstream failures in structured
   logs only. Never expose internal error strings to external callers.
 
@@ -127,16 +147,32 @@ compile time.
 4. Keep database migrations in `migrations/` and apply them in a controlled
    deployment step or startup hook.
 
+SQLx 0.9 supports per-crate `sqlx.toml` configuration with the `sqlx-toml`
+feature. For cached query metadata, `SQLX_OFFLINE_DIR` is searched before the
+crate and workspace `.sqlx` directories. The `query*()` functions now accept
+`impl SqlSafeStr`: literals work, while dynamic SQL requires an explicit
+`AssertSqlSafe` wrapper. Review dynamic SQL carefully and bind untrusted values.
+
 ## Observability and security controls
 
 - Write structured JSON logs with `tracing-subscriber` in production. Configure
   log levels with `RUST_LOG`.
-- Propagate W3C Trace Context (`traceparent`) headers across incoming requests and
-  outbound `reqwest` calls with `tracing-opentelemetry`.
+- Propagate W3C Trace Context explicitly: register `opentelemetry_sdk`’s
+  `TraceContextPropagator` globally, extract inbound headers with
+  `opentelemetry-http`’s `HeaderExtractor`, and set the extracted context as the
+  request span’s parent using `tracing-opentelemetry`. For outbound requests, use
+  `reqwest-middleware` with `reqwest-tracing` and its matching [OpenTelemetry feature](https://docs.rs/crate/reqwest-tracing/0.7.1/features)
+  to inject context, or inject it yourself. Align OpenTelemetry crate versions;
+  the tracing bridge alone does not propagate headers.
 - Validate authentication tokens, authorization scopes, and request schemas on
   every protected route.
 - Configure strict CORS origins in `tower_http::cors::CorsLayer`. Do not allow
   wildcard origins with credentials.
+- Protect cookie-authenticated state-changing routes from CSRF. Consider
+  `tower_http::csrf::CsrfLayer` (feature `csrf`), which checks `Sec-Fetch-Site`
+  and `Origin`; configure trusted origins narrowly and validate proxy host handling.
+  It permits requests with neither header, so assess clients and add token-based
+  protection if that fallback is unsuitable.
 - Apply rate limits to authentication and write endpoints at the reverse proxy or
   middleware layer.
 - Redact secrets, authorization headers, and personal data from logs and traces.
@@ -186,5 +222,5 @@ to cache dependency compilation separately from application source changes.
 - [Tracing documentation](https://docs.rs/tracing)
 - [RFC 9457: Problem Details for HTTP APIs](https://datatracker.ietf.org/doc/html/rfc9457)
 - [W3C Trace Context specification](https://www.w3.org/TR/trace-context/)
-- [OWASP API Security Top 10](https://owasp.org/API-Security/)
+- [OWASP API Security Top 10](https://api-security.owasp.org/)
 - [cargo-chef repository](https://github.com/LukeMathWalker/cargo-chef)

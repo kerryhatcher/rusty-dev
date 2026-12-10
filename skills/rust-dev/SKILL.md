@@ -38,7 +38,7 @@ todo = "warn"
 undocumented_unsafe_blocks = "warn"
 ```
 
-- **Unused dependencies**: Avoid enabling `unused_crate_dependencies = "warn"` package-wide on split `lib` + `bin` crates (deps used only by the binary trigger false positives on the library target under `-D warnings`). Use `cargo-machete` or Cargo's package-aware unused-dependency diagnostics for multi-target packages, and enable `unused_crate_dependencies` only on single-target crates.
+- **Unused dependencies**: Never enable `unused_crate_dependencies` (the `rustc` lint is allow-by-default because it lints one crate while Cargo declares dependencies for the whole package, so `lib` + `bin` packages and dev-dependencies used only by `tests/cli.rs` give false positives under `--all-targets` and `-D warnings`). Use Cargo's `cargo::unused_dependencies` lint instead: warn by default, configured in `[lints.cargo]`, and gated in CI only by setting `unused_dependencies = "deny"` (a `-D warnings` rustflag does not change Cargo lint levels). It never examines `[dev-dependencies]`, so use `cargo machete --with-metadata` for those. Add `[lints.cargo]` only when `rust-version` is `1.100` or later; older Cargo reports it as an unused manifest key.
 - **Workspaces**: Put `[workspace.lints.rust]` and `[workspace.lints.clippy]` in the root `Cargo.toml`, and set `[lints] workspace = true` in each member crate.
 - **Lint exceptions**: Never use bare `#[allow(...)]`. Use `#[expect(clippy::..., reason = "...")]` (Rust 1.81+) so stale exceptions trigger `unfulfilled_lint_expectations`.
 - **When `unsafe` is unavoidable**: Change `unsafe_code = "deny"`, scope `#[expect(unsafe_code, reason = "...")]` to a single small reviewed module with a safe public API (so `clippy::allow_attributes` still passes under `-D warnings`), set `clippy::undocumented_unsafe_blocks = "deny"`, and document invariants with `// SAFETY:` comments.
@@ -90,8 +90,8 @@ cargo test --doc --all-features --locked   # omit if package has no library targ
 
 ## Dependencies & Supply Chain Security
 
-- **Minimal dependencies**: If 30–50 lines of `std` code suffice, avoid adding a crate. Disable default features when only a subset is needed (`default-features = false`). Prefer pure-Rust backends (`rustls`, `miniz_oxide`, `gix`) over C `-sys` wrappers.
-- **Minimum publication age**: Set `global-min-publish-age = "7 days"` in `.cargo/config.toml` (Cargo 1.100+) and `cooldown` in `.github/dependabot.yml` with grouped minor/patch updates.
+- **Minimal dependencies**: If 30–50 lines of `std` code suffice, avoid adding a crate. Disable default features when only a subset is needed (`default-features = false`). Prefer pure-Rust backends (`miniz_oxide`, `gix`) over C `-sys` wrappers. For TLS, `rustls` is Rust, but its default `aws-lc-rs` provider builds C code and needs a C/C++ compiler.
+- **Minimum publication age**: Set `global-min-publish-age = "7 days"` in the `[registry]` table of `.cargo/config.toml` (Cargo 1.100+) and `cooldown` in `.github/dependabot.yml` with grouped minor/patch updates. The age filters only new selections: `Cargo.lock` entries are kept, but a plain `cargo update` can still downgrade or fail on a locked version younger than the age ([cargo#17642](https://github.com/rust-lang/cargo/issues/17642)), so review the lockfile diff. `cargo install` ignores the age; pin `cargo install --locked tool@x.y.z`, which uses the published lockfile only when the package has one. `registries.<name>.min-publish-age` overrides the age for one registry.
 - **Four-layer verification**:
   1. `cargo audit` — RustSec advisories on `Cargo.lock` (and `cargo audit bin` on `cargo-auditable` binaries).
   2. `cargo deny check` — Advisories, SPDX license allowlist, banned crates (e.g. `openssl-sys`), wildcards, `std`-replacements, and allowed sources (`crates.io` only).
@@ -104,7 +104,7 @@ For `deny.toml`, `supply-chain/config.toml`, `.github/dependabot.yml`, `SECURITY
 
 ## CI/CD, Releases & Governance
 
-- **CI workflow**: Split `test` (Linux/macOS/Windows matrix), `lint & doc`, `msrv`, `semver` (libraries), `security`, and `vet` into parallel jobs. Default `permissions: { contents: read }`, set `persist-credentials: false`, pin every GitHub Action to a full 40-character commit SHA, and include `merge_group` + weekly `schedule` triggers.
+- **CI workflow**: Split `test` (Linux/macOS/Windows matrix), `lint & doc`, `msrv`, `semver` (libraries), `security`, and `vet` into parallel jobs. Default `permissions: { contents: read }`, set `persist-credentials: false`, pin every GitHub Action to a full 40-character commit SHA (tags are mutable: in March 2026 attackers moved 76 of 77 `trivy-action` tags to credential-stealing code, `CVE-2026-33634`), and include `merge_group` + weekly `schedule` triggers.
 - **Conventional Commits**: Enforce via `pr-title.yml` and squash-merge using PR title only (`PR_TITLE` + `BLANK` body). Use `!` in the header (`feat!:`, `refactor(api)!:`) for breaking changes; never rely solely on a `BREAKING CHANGE:` footer.
 - **Automated releases**: Use `release-plz` with OIDC Trusted Publishing to crates.io (no long-lived `CARGO_REGISTRY_TOKEN`). Never manually edit `version` in `Cargo.toml` or `CHANGELOG.md`.
 - **Release artifacts**: Build with `cargo-auditable` and `--locked`; publish SHA-256 checksums, a CISA 2026-compliant SBOM, and SLSA build provenance attestations.

@@ -70,7 +70,10 @@ in `rust-version`. As an alternative, use `cargo hack check --rust-version`
 with [`cargo-hack`](https://github.com/taiki-e/cargo-hack).
 
 ```bash
+# By default, this runs only `cargo check`. It does not run the tests.
 cargo msrv verify
+# Run the tests on the MSRV toolchain, as CI does.
+cargo msrv verify -- cargo test --all-features --locked
 # If you do not know the MSRV, use this command.
 # cargo msrv find
 ```
@@ -136,4 +139,4 @@ before you build the library.
 - [The Cargo Book: MSRV-aware Resolver (`rust-version`)](https://doc.rust-lang.org/cargo/reference/resolver.html#rust-version)
 - [The Cargo Book: `cargo info`](https://doc.rust-lang.org/cargo/commands/cargo-info.html)
 - [cargo-msrv documentation](https://github.com/foresterre/cargo-msrv)
-- [Rust Release Channel & Platform Support](https://doc.rust-lang.org/rustc/platform-support.html)
+- [rustc Platform Support](https://doc.rust-lang.org/rustc/platform-support.html)

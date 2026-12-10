@@ -78,6 +78,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: stable
+      # Tags and releases from the default GITHUB_TOKEN do not start other workflows.
+      # With the GitHub App (releases.md, "GitHub App token for the release
+      # workflow"), the tag can start them. Without the RELEASE_APP_CLIENT_ID
+      # variable, this step is skipped and the job uses the default token.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app-token
+        if: ${{ vars.RELEASE_APP_CLIENT_ID != '' }}
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Give the token only the permissions that the release needs.
+          permission-contents: write
+          permission-pull-requests: read
       - name: Release crates and tag
         id: rp
         uses: release-plz/action@66b324fd6c72d05d2a08568492ecdd62bfb8a62b # v0.5.148
@@ -85,7 +98,5 @@ jobs:
           command: release
           manifest_path: tools/bessemer/Cargo.toml
         env:
-          # Tags and releases from GITHUB_TOKEN do not start other workflows.
-          # Use the GitHub App token (releases.md) if a release must start a workflow.
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           # Do not set CARGO_REGISTRY_TOKEN. release-plz uses OIDC automatically.

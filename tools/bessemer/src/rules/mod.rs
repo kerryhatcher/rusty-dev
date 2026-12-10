@@ -89,6 +89,15 @@ pub(crate) fn any_file(p: &Project, files: &[&str], message: &str, fix: &str) ->
     }
 }
 
+/// Like [`any_file`], but also looks in the repository root.
+pub(crate) fn repo_any_file(p: &Project, files: &[&str], message: &str, fix: &str) -> Outcome {
+    if files.iter().any(|f| p.repo_exists(f)) {
+        Outcome::Pass
+    } else {
+        Outcome::fail_at(message, fix, files[0], None)
+    }
+}
+
 /// Pass when `ok`; otherwise fail with `message` and `fix`.
 pub(crate) fn check(ok: bool, message: &str, fix: &str) -> Outcome {
     if ok {

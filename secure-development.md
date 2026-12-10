@@ -17,7 +17,9 @@ Edition 2024 Rust projects.
 - Limit operating system privileges, public APIs, enabled features,
   dependencies, and data retention. For filesystem isolation, use a
   capability API such as [`cap-std`](https://docs.rs/cap-std) when possible.
-  Its `Dir` handles use facilities such as `openat2` or `O_RESOLVE_BENEATH`.
+  On Linux, its `Dir` handles use `openat2` with `RESOLVE_BENEATH`, with a
+  fallback when the kernel does not provide `openat2`. On FreeBSD, they use
+  the `O_RESOLVE_BENEATH` flag.
   A capability API can prevent path traversal and races during symlink resolution
   without manual checks of path strings.
 - Confine the process with operating system controls. On Linux, apply
@@ -32,7 +34,8 @@ Edition 2024 Rust projects.
   If a panic or abort is safer than wraparound, set `overflow-checks = true` in `[profile.release]`.
 - Set `unsafe_code = "forbid"` in `[lints.rust]` when the crate uses only safe Rust.
   If `unsafe` is necessary in a reviewed module, set `unsafe_code = "deny"` in `[lints.rust]`.
-  Use `#[allow(unsafe_code)]` only on that module. Give the module a small safe interface.
+  Use `#[expect(unsafe_code, reason = "...")]` only on that module. Give the module a small safe interface.
+  A bare `#[allow(unsafe_code)]` fails `clippy::allow_attributes` under `-D warnings`.
   Keep the Edition 2024 checks for `unsafe_op_in_unsafe_fn`, `unsafe extern`,
   and `#[unsafe(...)]` active. Set `clippy::undocumented_unsafe_blocks = "deny"`.
 - Use reviewed cryptographic libraries. Do not write new cryptographic

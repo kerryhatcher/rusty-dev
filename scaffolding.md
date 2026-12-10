@@ -14,7 +14,6 @@ rust-version = "1.96"
 description = "A short, clear description of what this crate does"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/you/my-crate"
-readme = "README.md"
 keywords = ["cli", "tool", "productivity"]
 categories = ["command-line-utilities"]
 exclude = ["docs/", "assets/", ".github/", "justfile"]
@@ -40,18 +39,25 @@ for developers and continuous integration (CI).
 ```toml
 # rust-toolchain.toml
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 ```
 
-Update `channel` when you select a new Rust release. Dependabot does not update
-`rust-toolchain.toml`. Renovate can update this file.
+Update `channel` when you select a new Rust release. Dependabot updates
+`rust-toolchain.toml` when you add `package-ecosystem: "rust-toolchain"` to
+`.github/dependabot.yml`. Refer to
+[Updates that Dependabot can make](dependencies.md#updates-that-dependabot-can-make).
 
 In the CI job for the MSRV, set `RUSTUP_TOOLCHAIN` to the MSRV. This value has
 priority over `rust-toolchain.toml`. Refer to [Enforcing MSRV in CI](msrv.md#enforcing-msrv-in-ci).
 
 To use the latest stable version automatically, set `channel = "stable"`.
 You can also omit `rust-toolchain.toml` if the default toolchain is stable.
+
+`rustup` installs a missing toolchain automatically. To stop the automatic
+installation, set `RUSTUP_AUTO_INSTALL=0`. Then install each toolchain that the
+job needs with `rustup toolchain install`. Refer to the
+[rustup environment variables](https://rust-lang.github.io/rustup/environment-variables.html).
 
 ## Lints
 
@@ -60,7 +66,6 @@ Configure the `rustc` and Clippy lints in `Cargo.toml`.
 ```toml
 [lints.rust]
 unsafe_code = "forbid"
-unused_crate_dependencies = "warn"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -89,15 +94,55 @@ workspace = true
   lints can give false positives or change in a stable Rust release.
 - Select individual `restriction` lints for your policy. Examples include
   `dbg_macro`, `todo`, and `undocumented_unsafe_blocks`.
-- Set `unused_crate_dependencies = "warn"` to identify dependencies that
-  your code does not import. Cargo 1.100 also gives diagnostics for unused
-  dependencies.
 
 Use `-D warnings` in CI. With this flag, a Clippy warning causes the check to fail.
 
 ```bash
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
+
+### Unused dependencies
+
+Do not set `unused_crate_dependencies = "warn"`. `rustc` sets this lint to
+allow by default. A package can contain more than one crate. If a dependency
+is used only by the binary, the library target reports it as unused. The same
+false positive occurs for a dependency that only `tests/cli.rs` uses. With
+`--all-targets` and `-D warnings`, the check then fails.
+
+Use the Cargo lint `cargo::unused_dependencies` instead. Cargo 1.100 adds this
+lint. It is a warning by default. Configure it in `[lints.cargo]`:
+
+```toml
+[lints.cargo]
+unused_dependencies = "deny"
+```
+
+- `-D warnings` does not change the level of a Cargo lint. Set the level in
+  `[lints.cargo]`. The `"warn"` level does not fail the check. At the `"deny"`
+  level, an unused dependency also fails a local `cargo build`.
+- Cargo examines only the dependency tables that the built targets use.
+  `cargo check`, `cargo build`, and `cargo clippy` examine `[dependencies]` and
+  `[build-dependencies]`. `--all-targets` does not add `[dev-dependencies]`.
+  Cargo never examines that table, because no target selection includes every
+  target that uses it.
+- For `[dev-dependencies]`, use `cargo machete --with-metadata` to find an
+  unused entry. Refer to [Dependencies](dependencies.md#unused-dependencies).
+- In a workspace, set the lint in `[workspace.lints.cargo]` in the root
+  `Cargo.toml` and inherit it in each member with `[lints] workspace = true`:
+
+  ```toml
+  [workspace.lints.cargo]
+  unused_dependencies = "deny"
+  ```
+
+  A member that inherits the lint table cannot also set `[lints.cargo]`: Cargo
+  rejects the manifest with `cannot override 'workspace.lints' in 'lints'`.
+  A virtual workspace root cannot set `[lints.cargo]` either: Cargo rejects it
+  with `this virtual manifest specifies a 'lints' section, which is not allowed`.
+- Cargo before 1.100 reports the table as an unused manifest key
+  (`unused manifest key: lints.cargo`) and ignores it. Add `[lints.cargo]` only
+  if `rust-version` is `"1.100"` or later. An older Cargo gives a warning, not
+  an error.
 
 ### Lint exceptions with `#[expect]`
 
@@ -127,8 +172,10 @@ blocks. It also rejects these blocks in macro expansions.
 
 Some foreign function interfaces (FFIs) or low-level primitives make `unsafe` necessary.
 If `unsafe` is necessary in a reviewed module, set `unsafe_code = "deny"` in `[lints.rust]`.
-Use `#[allow(unsafe_code)]` only on that module. The compiler rejects
-this exception when the lint level is `"forbid"`. Keep the Edition 2024 warning
+Use `#[expect(unsafe_code, reason = "...")]` only on that module.
+`clippy::allow_attributes` rejects a bare `#[allow(unsafe_code)]` under
+`-D warnings`. The compiler rejects the exception when the lint level is
+`"forbid"` with error E0453. Keep the Edition 2024 warning
 `unsafe_op_in_unsafe_fn` active. Set `clippy::undocumented_unsafe_blocks = "deny"`
 to make a `// SAFETY:` comment mandatory for each `unsafe` block.
 
@@ -143,11 +190,17 @@ Declare the dependencies in `Cargo.toml`.
 serde = { version = "1", features = ["derive"] }
 
 # Disable default features if only some of the features are necessary.
-toml = { version = "0.8", default-features = false, features = ["parse"] }
+# toml 1.x needs "serde" and "parse" for toml::from_str. "std" is optional;
+# drop it for a no_std project, and also set default-features = false on serde
+# (enable "alloc" if your types need it), because serde enables "std" by default.
+toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
 
-# The rust_backend feature uses miniz_oxide in place of libz-sys.
-# It removes the need for a C toolchain and an unsafe FFI call to libz-sys.
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# The default backend is the pure-Rust rust_backend (miniz_oxide). It needs no
+# C toolchain and no FFI call to libz-sys, so the defaults are enough for a
+# project that uses std. A no_std project must instead use:
+#   flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# because a default feature of flate2 requires std.
+flate2 = "1"
 ```
 
 ### Dependency rules

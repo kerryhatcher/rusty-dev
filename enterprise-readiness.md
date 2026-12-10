@@ -26,7 +26,7 @@ and third-party crates.
 | --- | --- | --- |
 | 1. Foundation | License terms, build instructions, and support policy | `README.md`, `LICENSE-MIT`, `LICENSE-APACHE`, `CONTRIBUTING.md`, minimum supported Rust version (MSRV), and platform tiers |
 | 2. Controlled development | Reviews and deterministic builds | GitHub Rulesets, `CODEOWNERS`, full commit SHAs for CI actions, `zizmor`, `--locked`, and `#[expect]` |
-| 3. Secure supply chain | Dependency audits and minimum publication age | `Cargo.lock`, Cargo `global-min-publish-age`, Dependabot, `deny.toml`, and `cargo vet --locked` |
+| 3. Secure supply chain | Dependency audits and minimum publication age | `Cargo.lock`, `registry.global-min-publish-age` in `.cargo/config.toml` (Cargo 1.100 or later), Dependabot, `deny.toml`, and `cargo vet --locked` |
 | 4. Release verification | Release files that adopters can check | `release-plz` pull requests, crates.io OIDC Trusted Publishing, `cargo-auditable`, CISA 2026 SBOM, `SHA256SUMS`, and SLSA v1.2 attestations |
 | 5. Maintenance | Support and incident response | `SECURITY.md`, `GOVERNANCE.md`, `SUPPORT.md`, scheduled scans, RustSec advisories, and deprecation notices |
 
@@ -113,7 +113,8 @@ with `zizmor`. Configure Dependabot `groups:` and `cooldown:`.
 ### 4. Build controls
 
 Set `edition = "2024"`. Select a rolling MSRV policy. Commit `Cargo.lock`.
-Set Cargo's `global-min-publish-age`. Configure `[lints]` and use
+Set `registry.global-min-publish-age` in `.cargo/config.toml` (Cargo 1.100 or
+later). Configure `[lints]` and use
 `#[expect(..., reason = "...")]` for exceptions. Use `--locked` in CI and
 `just ci` recipes where applicable.
 
@@ -155,6 +156,46 @@ Keep records that link the repository controls to the applicable frameworks.
 
   Use SBOMs, `cargo-auditable`, and coordinated disclosure to help examine
   the effects in 24 hours or less.
+- **Cryptographic modules (FIPS 140-3).** NIST published FIPS 140-3,
+  "Security Requirements for Cryptographic Modules", in 2019. It is based on
+  ISO/IEC 19790:2012. NIST and the Canadian Centre for Cyber Security validate
+  modules through the Cryptographic Module Validation Program (CMVP), which
+  began validating to FIPS 140-3 on September 22, 2020. A validation applies to
+  a named module, not to a crate. For Rust, `rustls` uses `aws-lc-rs` by
+  default. Its `fips` feature enables support for approved cryptography through
+  `aws-lc-rs`, but it does not force a configuration to use that provider. An
+  application can enable `fips` and still select the `ring` provider. Select
+  the AWS-LC FIPS provider explicitly and check `ClientConfig::fips()` or
+  `ServerConfig::fips()` at run time. The AWS-LC FIPS module has FIPS 140-3 level 1
+  certificates, for example #4631, which NIST lists as active and valid when
+  the module runs in approved mode. Before you name a module in a contract,
+  check the certificate for the module name, version, operating environment,
+  and status.
+- **Industrial and platform security standards.** IEC 62443-4-1:2018 sets
+  requirements for the secure product development lifecycle of industrial
+  automation and control systems. NIST SP 800-193, "Platform Firmware
+  Resiliency Guidelines" (May 2018), covers protection, detection, and
+  recovery for platform firmware. IEC 62443-4-2:2019 sets technical security
+  requirements for components of industrial automation and control systems
+  (Corrigendum 1 was published in 2022).
+- **Common Criteria schemes.** In the EU, Commission Implementing Regulation
+  (EU) 2024/482 (31 January 2024) adopts the European Common Criteria-based
+  cybersecurity certification scheme (EUCC) under Regulation (EU) 2019/881.
+  It builds on the SOG-IS mutual recognition arrangement and on ISO/IEC 15408
+  and ISO/IEC 18045, and it does not allow self-assessment. ISO/IEC 15408 now
+  has a 2026 edition in five parts (Parts 1 to 4 published in May 2026 and
+  Part 5 in April 2026), so check which edition a scheme or protection
+  profile names. Amending acts
+  exist, so read the consolidated text. In the United States, NIAP publishes
+  the "Protection Profile for General Purpose Operating Systems", version 4.3
+  (2022-09-27), which describes the security functions of operating systems in
+  Common Criteria terms.
+- **Automotive and avionics security.** ISO/SAE 21434, "Road Vehicles -
+  Cybersecurity Engineering", was issued on 2021-08-31 and SAE lists it as
+  current (DOI 10.4271/ISO/SAE21434). EUROCAE ED-202B, "Airworthiness
+  Security Process Specification" (October 2024), supersedes ED-202A (June
+  2014). RTCA publishes the matching document as DO-326B. Get the text from
+  the publisher. This guide does not summarize these standards.
 - **Public project records.** The [OpenSSF Best Practices Badge](https://www.bestpractices.dev/),
   [OpenSSF Scorecard](https://scorecard.dev/), and
   [OpenSSF OSPS Baseline](https://baseline.openssf.org/) give adopters
@@ -166,6 +207,9 @@ Keep records that link the repository controls to the applicable frameworks.
 - [CISA 2026 Minimum Elements for a Software Bill of Materials (SBOM)](https://www.cisa.gov/sbom)
 - [CISA Software Acquisition Guide for Government Enterprise Consumers](https://www.cisa.gov/resources-tools/resources/software-acquisition-guide-government-enterprise-consumers)
 - [EU Cyber Resilience Act (Regulation (EU) 2024/2847)](https://eur-lex.europa.eu/eli/reg/2024/2847/oj)
+- [Implementing Regulation (EU) 2024/482 (EUCC)](https://eur-lex.europa.eu/eli/reg_impl/2024/482/oj/eng) & [NIAP Protection Profile for General Purpose Operating Systems v4.3](https://www.commoncriteriaportal.org/files/ppfiles/PP_OS_4.3.pdf)
 - [SLSA v1.2 specification](https://slsa.dev/spec/v1.2/)
+- [NIST FIPS 140-3](https://csrc.nist.gov/pubs/fips/140-3/final), [CMVP](https://csrc.nist.gov/projects/cryptographic-module-validation-program), & [AWS-LC FIPS module](https://github.com/aws/aws-lc/blob/main/crypto/fipsmodule/FIPS.md)
+- [NIST SP 800-193: Platform Firmware Resiliency Guidelines](https://csrc.nist.gov/pubs/sp/800/193/final) & [IEC 62443-4-1:2018](https://webstore.iec.ch/en/publication/33615)
 - [OpenSSF Best Practices Badge](https://www.bestpractices.dev/), [OpenSSF Scorecard](https://scorecard.dev/), & [OpenSSF OSPS Baseline](https://baseline.openssf.org/)
 - [GitHub Rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)

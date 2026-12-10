@@ -1,6 +1,6 @@
 # Supply Chain & Security Reference
 
-## `deny.toml` (`cargo-deny` >= 0.20)
+## `deny.toml` (`cargo-deny` >= 0.21)
 
 ```toml
 [graph]
@@ -20,8 +20,9 @@ unmaintained = "workspace"
 unsound = "all"
 yanked = "deny"
 ignore = [
-    # Track review/expiry dates in the reason or linked issue (cargo-deny 0.20 does not support ignore-expiry).
-    # { id = "RUSTSEC-YYYY-NNNN", reason = "Not reachable; upstream fix tracked in #123 (review by YYYY-MM-DD)" }
+    # Use an absolute date (`YYYY-MM-DD`). A duration such as "P60D" counts
+    # from the advisory's publish date, not from when you add the ignore.
+    { id = "RUSTSEC-YYYY-NNNN", reason = "Not reachable; upstream fix tracked in #123", expiry = "2027-02-28" },
 ]
 
 [licenses]
@@ -134,9 +135,9 @@ updates:
 ## Security Scanning
 
 - Enable **GitHub Secret Scanning and Push Protection** in repository settings; optionally add `gitleaks` locally.
-- Run `trivy fs --scanners vuln,secret --exit-code 1 --skip-dirs target .`. In CI, pin `aquasecurity/trivy-action` to a 40-char commit SHA, pin the `version:` input explicitly, and run in a read-only job with no secrets.
+- Run `trivy fs --scanners vuln,secret --exit-code 1 --skip-dirs target .`. In CI, pin `aquasecurity/trivy-action` to a 40-char commit SHA, pin the `version:` input to an exact release, and run in a read-only job with no secrets. Never use `latest`, Trivy `v0.69.4`, the `0.69.5`/`0.69.6` Docker Hub images, or a `trivy-action` tag before `0.35.0` (March 2026 compromise, `CVE-2026-33634` / GHSA-69fq-xp46-6x23). For a local install, pin a release and verify its cosign signature.
 - Run `zizmor .github/workflows` locally and in CI to catch template injection, unpinned actions, and excessive token permissions.
-- Track dependency `unsafe` deltas with `cargo-geiger` (informational, not a hard threshold), or lighter alternatives `cargo-issafe` / `cargo-trust` / `cargo-scan`.
+- Track dependency `unsafe` deltas with `cargo-geiger` (informational, not a hard threshold), or lighter alternatives `cargo-issafe` / `cargo-scan`.
 
 ## Secure Rust Design Checklist
 

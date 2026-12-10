@@ -139,13 +139,19 @@ for public advisories. If the dependency has a new fix, open a public issue or p
 4. Under **Private vulnerability reporting**, select **Enable**.
 5. If you want a report form, add `.github/VULNERABILITY_REPORT.yml`.
    Include fields for the affected version, target triple, Cargo features,
-   and an example of the defect.
+   and an example of the defect. The file uses the same YAML syntax as issue
+   forms. If GitHub cannot parse or validate the file, reporters see the
+   default form and no error appears. To set a default form for all of an
+   organization's repositories, put the file in the organization's `.github`
+   repository. That repository must be public, or internal for an organization
+   with managed users. A private `.github` repository is not used as the
+   default. A form in an individual repository takes precedence.
 
 Organization owners can use Organization Security Configurations to enable
 private vulnerability reporting for all current and future public repositories.
 
 ## Further reading
 
-- [GitHub: Privately reporting a security vulnerability](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)
+- [GitHub: Privately reporting a security vulnerability](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately)
 - [RustSec Advisory Database](https://github.com/rustsec/advisory-db)
 - [EU Cyber Resilience Act (Regulation (EU) 2024/2847)](https://eur-lex.europa.eu/eli/reg/2024/2847/oj)
