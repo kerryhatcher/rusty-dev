@@ -77,6 +77,7 @@ npx skills add kerryhatcher/rusty-dev --skill rust-dev --skill rust-embedded
 | [`rust-web-ui-wasm`](skills/rust-web-ui-wasm/SKILL.md) | Web UI / WebAssembly applications (Leptos, Dioxus, Yew, `wasm-bindgen`, CSP) |
 | [`rust-web-api`](skills/rust-web-api/SKILL.md) | Web API services (`axum`, `tower-http`, `sqlx`, RFC 9457, `cargo-chef` containers) |
 | [`rust-embedded`](skills/rust-embedded/SKILL.md) | Embedded firmware (`embedded-hal`, `esp-hal`, `avr-hal`, Embassy, RTIC, `probe-rs`, `defmt`) |
+| [`rust-formal-verification`](skills/rust-formal-verification/SKILL.md) | Optional proofs of a small safe core (Charon, Aeneas, Lean 4), assurance ladder, guard rules for AI agents |
 
 ## Minimum release requirements
 

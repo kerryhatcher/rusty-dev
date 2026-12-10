@@ -54,7 +54,8 @@ npx skills add kerryhatcher/rusty-dev --skill rust-dev --skill rust-embedded
 ```
 
 The repository includes skills for general Rust projects, CLI and TUI apps,
-desktop GUIs, WebAssembly UIs, web APIs, and embedded firmware. The CLI and TUI
+desktop GUIs, WebAssembly UIs, web APIs, embedded firmware, and optional formal
+verification. The CLI and TUI
 skill covers `dist` (formerly `cargo-dist`). Each skill's `SKILL.md` describes
 its scope and usage.
 
