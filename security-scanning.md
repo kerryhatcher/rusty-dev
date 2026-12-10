@@ -165,12 +165,14 @@ permissions:
 steps:
   - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
     with:
-      fail-on-severity: high
-      allow-licenses: MIT, Apache-2.0, BSD-3-Clause, ISC, Unicode-3.0
+      fail-on-severity: low
+      allow-licenses: MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, Unicode-3.0, BSD-3-Clause
 ```
 
 Set a licence policy. Without `allow-licenses` or `deny-licenses`, the action
-does not check licences. Make the list match your `deny.toml`.
+does not check licences. Make the list match your `deny.toml`. The example
+matches the policy in [Supply chain](supply-chain.md). The `low` threshold fails
+the check for any known vulnerability.
 
 OSV-Scanner reads the same RustSec data through OSV.dev, so it adds little to
 `cargo-audit`. Use it when you also scan other languages in the repository.
