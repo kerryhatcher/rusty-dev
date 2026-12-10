@@ -504,7 +504,8 @@ the preconditions; targets other than x86-64 Linux.
 
 ## How to check
 
-`just extract` extracts the code again. `just prove` builds the proofs.
+`just extract` extracts the code again. `just drift` compares a fresh
+extraction with the committed files. `just prove` builds the proofs.
 ```
 
 ## Checklist

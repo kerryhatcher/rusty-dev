@@ -70,9 +70,18 @@ geiger:
     -cargo geiger
 
 # Verified core only. Extract the Rust code to Lean. See formal-verification.md.
+# Use -p to select the verified crate, so that only that crate is extracted.
 extract:
-    charon cargo --preset=aeneas --dest-file=target/gate.llbc
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
     aeneas -backend lean target/gate.llbc -dest proofs -subdir /Gate/Code -split-files -namespace Gate
+
+# Verified core only. Extract again into a fresh directory and compare it with
+# the committed files. This finds new, changed, and removed generated files.
+drift:
+    rm -rf target/lean-fresh
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    diff -r target/lean-fresh/Gate/Code proofs/Gate/Code
 
 # Verified core only. Build the proofs. A warning or a sorry fails the build.
 prove:
@@ -91,9 +100,9 @@ ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
   dependency versions as CI.
 - `just ci` stops when a check fails.
 - `just ci` does not run `extract` or `prove`. A project with a verified core
-  must also pass `just extract` (then `git diff --exit-code proofs`, which
-  shows a drift between the Rust code and the committed Lean files) and
-  `just prove`. The axiom allow-list runs in CI only. Refer to
+  must also pass `just drift` (which shows a difference between the Rust code
+  and the committed Lean files) and `just prove`. Run `just extract` to update
+  the generated files. The axiom allow-list runs in CI only. Refer to
   [Formal verification](formal-verification.md#ci).
 
 Add [`rust-toolchain.toml`](scaffolding.md#toolchain-pinning-rust-toolchaintoml)
@@ -113,8 +122,7 @@ instructions in Claude Code, add `@AGENTS.md` to `CLAUDE.md`.
 
 Start the checks with `just ci` before you report that a change is complete.
 The command stops when a check fails. If the project has a verified core, also
-run `just extract`, `git diff --exit-code proofs`, and `just prove`, because
-`just ci` does not run them. Use `just fmt` to check the format.
+run `just drift` and `just prove`, because `just ci` does not run them. Use `just fmt` to check the format.
 Use `just fmt-fix` to change the format.
 
 ## Project requirements
