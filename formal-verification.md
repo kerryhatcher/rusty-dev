@@ -328,7 +328,7 @@ jobs:
           # The unit graph lists the effective profile of each root unit.
           # The extraction below uses the dev profile, which checks overflow.
           check() {  # $1 = cargo profile flag, $2 = expected overflow_checks
-            cargo "+${RUST_NIGHTLY}" build $1 --lib --locked --unit-graph -Z unstable-options > "${RUNNER_TEMP}/graph.json"
+            cargo "+${RUST_NIGHTLY}" build ${1:+"$1"} --lib --locked --unit-graph -Z unstable-options > "${RUNNER_TEMP}/graph.json"
             python3 -I - "$2" "${RUNNER_TEMP}/graph.json" <<'PY'
           import json, sys
           want = sys.argv[1] == "true"
@@ -512,6 +512,20 @@ the preconditions; targets other than x86-64 Linux.
 `just extract` extracts the code again. `just drift` compares a fresh
 extraction with the committed files. `just prove` builds the proofs.
 ```
+
+## Worked example
+
+Bessemer uses this method for its own gate decision. The verified module is
+[`src/gate.rs`](https://github.com/kerryhatcher/rusty-dev/blob/main/tools/bessemer/src/gate.rs).
+The Lean project is in
+[`tools/bessemer/proofs`](https://github.com/kerryhatcher/rusty-dev/tree/main/tools/bessemer/proofs).
+The same directory has `versions.env`, a `justfile` with the `extract`, `drift`,
+and `prove` recipes, `VERIFICATION.md`, and a statement lock
+(`proofs/statements.lock` with `check-statements.sh`). The workflow
+[`verify.yml`](https://github.com/kerryhatcher/rusty-dev/blob/main/.github/workflows/verify.yml)
+runs the drift job and the proof job. The commands in this guide ran on this
+example. The example is small: five theorems of about 40 lines of Lean for
+about 30 lines of Rust. Real projects need much more proof for each line of Rust.
 
 ## Bessemer checks
 

@@ -9,7 +9,11 @@ repository = "https://github.com/kerryhatcher/rusty-dev"
 readme = "README.md"
 keywords = ["rust", "best-practices", "ci", "sarif", "maturity"]
 categories = ["development-tools", "command-line-utilities"]
-exclude = ["rust-toolchain.toml"]
+exclude = ["rust-toolchain.toml", "proofs", "versions.env", "justfile", "VERIFICATION.md"]
+
+# The Lean proofs in proofs/ assume checked arithmetic (see VERIFICATION.md).
+[profile.release]
+overflow-checks = true
 
 [lints.rust]
 unsafe_code = "forbid"
