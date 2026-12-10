@@ -164,7 +164,13 @@ permissions:
   contents: read
 steps:
   - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+    with:
+      fail-on-severity: high
+      allow-licenses: MIT, Apache-2.0, BSD-3-Clause, ISC, Unicode-3.0
 ```
+
+Set a licence policy. Without `allow-licenses` or `deny-licenses`, the action
+does not check licences. Make the list match your `deny.toml`.
 
 OSV-Scanner reads the same RustSec data through OSV.dev, so it adds little to
 `cargo-audit`. Use it when you also scan other languages in the repository.
@@ -177,7 +183,8 @@ Push protection and `gitleaks` find known token formats
 ([above](#github-push-protection)). TruffleHog also tests whether a
 credential is live, so it reduces false positives. Set `fetch-depth: 0` on the
 checkout, and set the `version` input. Its default is `latest`, which is a
-moving target. Use `v3.100.1` or later.
+moving target. The input is a container image tag, so write it without the
+`v`: use `3.100.1` or later.
 
 ### Runner hardening
 
