@@ -676,10 +676,16 @@ adversarial code.
 ## Other operating systems
 
 No maintained cross-platform Rust sandbox crate is ready for production.
-[`gaol`](https://github.com/servo/gaol) has had no release since 2019, and
-[`birdcage`](https://github.com/phylum-dev/birdcage) is archived.
-[`nono`](https://github.com/nolabs-ai/nono) is active but pre-1.0 and has no
-Windows backend. If you use `nono`, pin the exact version.
+Use this table to compare the options. Status is correct on 2026-12-10.
+
+| Crate | Backends | Status | Use |
+|-------|----------|--------|-----|
+| [`nono`](https://github.com/nolabs-ai/nono) | Landlock (Linux), Seatbelt (macOS) | Active, pre-1.0 (0.83.0), no Windows backend | Use it for Linux and macOS only. Pin the exact version. |
+| [`gaol`](https://github.com/servo/gaol) | Linux namespaces, macOS Seatbelt | No release since 2019 | Do not use it. |
+| [`birdcage`](https://github.com/phylum-dev/birdcage) | Linux namespaces, macOS Seatbelt | Archived | Do not use it. |
+
+Treat `nono` as a convenience layer. Review the policy that it applies, and do
+not make it the only control.
 
 Write one project-owned policy type with one small backend for each OS.
 OpenAI Codex and Anthropic
