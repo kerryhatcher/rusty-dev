@@ -94,8 +94,10 @@ that Charon builds with.
 
 A theorem is true only for the profile that you extracted. A release build that
 wraps is not covered by a proof of checked arithmetic. Set
-`overflow-checks = true` in `[profile.release]` of the verified crate, or extract
-with `--release`, and check this in CI.
+`overflow-checks = true` in `[profile.release]`, or extract with `--release`,
+and check this in CI. Cargo reads `[profile.*]` only from the root manifest of a
+workspace. It ignores the profile section of a member crate. In a workspace, set
+the profile in the root `Cargo.toml`.
 
 ## Verified-core rules
 
@@ -175,6 +177,7 @@ my-crate/
     ├── lake-manifest.json    # committed
     ├── lean-toolchain        # committed
     ├── statements.lock       # the lock of theorem statements
+    ├── Gate.lean             # root: imports Gate.Code.Funs, Gate.Spec, Gate.Proofs
     └── Gate/
         ├── Code/             # generated; never edit
         │   ├── Types.lean
@@ -183,6 +186,9 @@ my-crate/
         └── Proofs.lean       # proofs
 ```
 
+- The root file `Gate.lean` must import every module, including `Gate.Proofs`.
+  Lake builds only the modules that the root imports, so a proof file that the
+  root does not import is not checked.
 - Commit the generated `Types.lean` and `Funs.lean`. Never edit them. A CI job
   extracts the code again and compares it (see [CI](#ci)).
 - If the crate has opaque items, Aeneas writes `FunsExternal_Template.lean` and
@@ -241,7 +247,8 @@ package «gate»
 . ./versions.env
 curl -fsSL -o aeneas.tar.gz "https://github.com/AeneasVerif/aeneas/releases/download/${AENEAS_TAG}/aeneas-linux-x86_64.tar.gz"
 echo "${AENEAS_SHA256}  aeneas.tar.gz" | sha256sum -c -
-tar -xzf aeneas.tar.gz -C aeneas        # contains aeneas, charon, charon-driver, and backends/lean
+mkdir -p aeneas && tar -xzf aeneas.tar.gz -C aeneas   # aeneas, charon, charon-driver, backends/lean
+export PATH="$PWD/aeneas:$PATH"
 rustup toolchain install "${RUST_NIGHTLY}" --profile minimal -c rustc-dev -c llvm-tools -c rust-src
 ```
 
@@ -310,6 +317,12 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/aeneas" && tar -xzf aeneas.tar.gz -C "${RUNNER_TEMP}/aeneas"
           echo "${RUNNER_TEMP}/aeneas" >> "${GITHUB_PATH}"
           rustup toolchain install "${RUST_NIGHTLY}" --profile minimal -c rustc-dev -c llvm-tools -c rust-src
+      - name: Release profile matches the extraction
+        run: |
+          set -euo pipefail
+          # The extraction below uses the dev profile, which checks overflow.
+          cargo build --release --lib --locked -v --target-dir "${RUNNER_TEMP}/rel" 2>&1 \
+            | grep -q 'overflow-checks=on'
       - name: Extract and compare
         run: |
           set -euo pipefail
@@ -366,6 +379,11 @@ Notes:
   request that changes the verified crate, `proofs/`, or `versions.env`, and on
   `main`. A required check cannot be skipped by a `paths:` filter, so use a
   change-detection job as in [CI/CD pipeline](ci-cd.md).
+- The step "Release profile matches the extraction" looks for
+  `overflow-checks=on` in the verbose output of a release build. A local test
+  found the text when the profile sets `overflow-checks = true`, and no text
+  when it does not. This step was not tested in CI. If you extract with
+  `--release`, remove the step.
 - The axiom check was tested with `sorry`, which it finds. It was not tested
   with a plain `axiom` declaration.
 
