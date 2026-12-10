@@ -69,6 +69,15 @@ vet:
 geiger:
     -cargo geiger
 
+# Verified core only. Extract the Rust code to Lean. See formal-verification.md.
+extract:
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc
+    aeneas -backend lean target/gate.llbc -dest proofs -subdir /Gate/Code -split-files -namespace Gate
+
+# Verified core only. Build the proofs. A warning or a sorry fails the build.
+prove:
+    cd proofs && lake build --wfail
+
 # Start all checks. The command stops if a recipe fails.
 ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 ```

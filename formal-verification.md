@@ -504,7 +504,7 @@ the preconditions; targets other than x86-64 Linux.
 
 ## How to check
 
-`just verify` runs the drift job and the proof job locally.
+`just extract` extracts the code again. `just prove` builds the proofs.
 ```
 
 ## Checklist

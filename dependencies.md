@@ -78,6 +78,12 @@ updates:
   GitHub added this ecosystem in August 2025
   ([changelog](https://github.blog/changelog/2025-08-19-dependabot-now-supports-rust-toolchain-updates/)).
   It makes version updates only, not security updates.
+- Dependabot does not update the pins of a verified core: the Aeneas tag and
+  its SHA-256 in `versions.env`, the Aeneas commit in `lakefile.lean`,
+  `lean-toolchain`, and `lake-manifest.json`. It has no Lean ecosystem, and the
+  Charon nightly must match the Aeneas archive. Upgrade them by hand, for
+  example once each month, in one pull request. Refer to
+  [Formal verification](formal-verification.md#pins-and-upgrades).
 - Keep the MSRV in `rust-version` and in the `RUSTUP_TOOLCHAIN` value of the
   MSRV job. The toolchain ecosystem changes only `channel`, so a toolchain
   update does not move the MSRV.

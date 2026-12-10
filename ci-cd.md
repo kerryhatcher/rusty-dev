@@ -299,6 +299,21 @@ The job uses these checks.
 - `zizmor` checks `.github/workflows/`.
 - `just geiger` gives an informational report on `unsafe` code.
 
+### `verify` — drift and proof jobs for a verified core (optional)
+
+Use these two jobs only if the project has a verified core. Each job takes its
+tool pins from `versions.env`.
+
+- The drift job extracts the Rust code again with Charon and Aeneas and
+  compares it with the committed Lean files.
+- The proof job runs `lake build --wfail` and checks the axioms of each theorem
+  against an allow-list.
+
+Run the drift job on every pull request. Run the proof job on pull requests
+that change the verified crate, `proofs/`, or `versions.env`, and on `main`.
+The full workflows, the run times, and the notes are in
+[Formal verification](formal-verification.md#ci).
+
 ### `vet` — locked supply-chain trust verification
 
 The job uses `cargo vet --locked`. The command uses the reviewed

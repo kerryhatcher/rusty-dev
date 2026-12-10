@@ -157,6 +157,11 @@ Bessemer checks for a dev-dependency with `testing/property-tests` (L3).
   Miri can identify aliasing violations, uninitialized reads, and incorrect
   pointer provenance. For critical invariants, you can use bounded model checking
   with [Kani](https://model-checking.github.io/kani/).
+- To prove that a small safe function is correct for all inputs, use a verified
+  core with Charon, Aeneas, and Lean 4. The assurance ladder is: property tests
+  and fuzzing, then Miri, then Kani, then a Lean proof. Each step costs more and
+  covers a different class of defect. Stop at the first step that covers the
+  risk. Refer to [Formal verification](formal-verification.md).
 
 Bessemer checks mutation testing with `testing/mutation` (L3).
 

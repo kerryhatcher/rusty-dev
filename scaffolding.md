@@ -179,6 +179,28 @@ Use `#[expect(unsafe_code, reason = "...")]` only on that module.
 `unsafe_op_in_unsafe_fn` active. Set `clippy::undocumented_unsafe_blocks = "deny"`
 to make a `// SAFETY:` comment mandatory for each `unsafe` block.
 
+## Workspace with a verified core
+
+A project with a verified core has the verified code in a safe module, or in a
+small crate, that production code calls directly. The Lean project and the
+tool pins are next to it. Refer to [Formal verification](formal-verification.md).
+
+```text
+my-project/
+├── Cargo.toml          # workspace root; set [profile.release] here
+├── rust-toolchain.toml
+├── versions.env        # Aeneas tag, SHA-256, and the Charon Rust nightly
+├── VERIFICATION.md
+├── crates/
+│   ├── core/           # verified: safe, no I/O, few dependencies
+│   └── app/            # production code that calls core
+└── proofs/             # Lean project: lakefile, generated code, proofs
+```
+
+Cargo reads `[profile.*]` only from the workspace root. Set
+`overflow-checks = true` in `[profile.release]` there, because the proofs
+assume checked arithmetic.
+
 ## Dependency declarations
 
 Declare the dependencies in `Cargo.toml`.
