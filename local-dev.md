@@ -90,6 +90,11 @@ ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 - The recipes use `--locked` where applicable. Thus, local checks use the same
   dependency versions as CI.
 - `just ci` stops when a check fails.
+- `just ci` does not run `extract` or `prove`. A project with a verified core
+  must also pass `just extract` (then `git diff --exit-code proofs`, which
+  shows a drift between the Rust code and the committed Lean files) and
+  `just prove`. The axiom allow-list runs in CI only. Refer to
+  [Formal verification](formal-verification.md#ci).
 
 Add [`rust-toolchain.toml`](scaffolding.md#toolchain-pinning-rust-toolchaintoml)
 to the repository. When you first use Cargo, `rustup` installs the compiler,
@@ -107,7 +112,9 @@ instructions in Claude Code, add `@AGENTS.md` to `CLAUDE.md`.
 ## Checks
 
 Start the checks with `just ci` before you report that a change is complete.
-The command stops when a check fails. Use `just fmt` to check the format.
+The command stops when a check fails. If the project has a verified core, also
+run `just extract`, `git diff --exit-code proofs`, and `just prove`, because
+`just ci` does not run them. Use `just fmt` to check the format.
 Use `just fmt-fix` to change the format.
 
 ## Project requirements

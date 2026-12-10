@@ -143,6 +143,20 @@ geiger:
 ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 ```
 
+Verified core only (see `formal-verification.md`). `ci` does not run these. Add them
+to the `justfile` and run both after `ci`, then run `git diff --exit-code proofs`:
+
+```just
+# Extract the verified crate to Lean (the crate name `gate` is an example).
+extract:
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc
+    aeneas -backend lean target/gate.llbc -dest proofs -subdir /Gate/Code -split-files -namespace Gate
+
+# Build the proofs; a warning or a sorry fails the build.
+prove:
+    cd proofs && lake build --wfail
+```
+
 ## `AGENTS.md` and `CLAUDE.md`
 
 Put coding-agent instructions in `AGENTS.md` (and `@AGENTS.md` in `CLAUDE.md` if using Claude Code):
