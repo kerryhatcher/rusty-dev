@@ -19,6 +19,7 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 - [Project configuration](scaffolding.md) — Cargo metadata, Rust edition, toolchain, and lints
 - [Code quality checks](code-quality.md) — Format, lint, documentation, and API compatibility checks
 - [Testing strategy](testing.md) — Test types, test tools, and tests for `unsafe` code
+- [Formal verification](formal-verification.md) — Optional proofs for a small safe core with Charon, Aeneas, and Lean 4
 - [Supply chain security](supply-chain.md) — Dependency checks with `cargo-deny`, `cargo-vet`, and `cargo-audit`
 - [Security scanning](security-scanning.md) — Scans for secrets, vulnerabilities, workflow errors, and `unsafe` code
 - [Sandboxing and confinement](sandboxing.md) — Landlock, seccomp, systemd hardening, SELinux, AppArmor, and sandboxes on other operating systems
