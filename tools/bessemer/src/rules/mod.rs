@@ -9,6 +9,7 @@ pub mod release;
 pub mod supply_chain;
 pub mod testing;
 pub mod toolchain;
+pub mod verification;
 
 use crate::rule::Rule;
 
@@ -25,6 +26,7 @@ pub fn all() -> Vec<Box<dyn Rule>> {
         testing::rules(),
         local_dev::rules(),
         app_types::rules(),
+        verification::rules(),
     ];
     groups
         .into_iter()
@@ -129,6 +131,7 @@ mod tests {
             "wasm/",
             "web-api/",
             "embedded/",
+            "verification/",
         ] {
             assert!(
                 ids.iter().any(|i| i.starts_with(prefix)),

@@ -19,6 +19,9 @@ pub fn evaluate(project: &Project, rules: &[Box<dyn Rule>], config: &Config) -> 
         if !types.is_empty() && !types.contains(&project.project_type) {
             continue;
         }
+        if !rule.applies(project) {
+            continue;
+        }
         let Some(severity) =
             resolve_severity(rule.id(), rule.tier(), rule.default_severity(), config)
         else {

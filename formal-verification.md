@@ -513,6 +513,16 @@ the preconditions; targets other than x86-64 Linux.
 extraction with the committed files. `just prove` builds the proofs.
 ```
 
+## Bessemer checks
+
+[Bessemer](https://github.com/kerryhatcher/rusty-dev/blob/main/tools/bessemer/README.md) has nine `verification/` rules. They apply
+only if the project has a Lean project (a directory with `lean-toolchain` and a
+`lakefile.lean` or `lakefile.toml`, in the root or one level down). A project
+without one does not see them. The rules read files only. For example,
+`verification/no-sorry` is a text scan, and `lake build --wfail` in CI is the
+real check. A rule passes when the control is present. It does not show that
+the control works.
+
 ## Checklist
 
 - [ ] The verified code is a safe module with no I/O, no `dyn`, no function

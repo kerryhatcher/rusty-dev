@@ -159,6 +159,11 @@ pub trait Rule {
     }
     /// Guide file (relative to the repo root) the rule comes from.
     fn guide(&self) -> &'static str;
+    /// True when the rule is in scope for this project. The engine leaves out the finding of a rule
+    /// that is not in scope, so it is not counted as skipped.
+    fn applies(&self, _project: &Project) -> bool {
+        true
+    }
     /// Check the project.
     fn check(&self, project: &Project) -> Outcome;
 }
@@ -197,6 +202,7 @@ pub struct FnRule {
     types: &'static [ProjectType],
     guide: &'static str,
     check: fn(&Project) -> Outcome,
+    when: Option<fn(&Project) -> bool>,
 }
 
 impl FnRule {
@@ -215,7 +221,15 @@ impl FnRule {
             types: &[],
             guide,
             check,
+            when: None,
         }
+    }
+
+    /// Apply the rule only when `when` is true for the project.
+    #[must_use]
+    pub fn when(mut self, when: fn(&Project) -> bool) -> Self {
+        self.when = Some(when);
+        self
     }
 
     /// Limit the rule to the given project types.
@@ -241,6 +255,9 @@ impl Rule for FnRule {
     }
     fn guide(&self) -> &'static str {
         self.guide
+    }
+    fn applies(&self, project: &Project) -> bool {
+        self.when.is_none_or(|f| f(project))
     }
     fn check(&self, project: &Project) -> Outcome {
         (self.check)(project)
