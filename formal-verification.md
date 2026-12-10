@@ -349,7 +349,8 @@ jobs:
           set -euo pipefail
           charon cargo --preset=aeneas --dest-file="${RUNNER_TEMP}/gate.llbc"
           aeneas -backend lean "${RUNNER_TEMP}/gate.llbc" -dest "${RUNNER_TEMP}/out" -subdir /Gate/Code -split-files -namespace Gate
-          diff -r "${RUNNER_TEMP}/out/Gate/Code" proofs/Gate/Code
+          # The two External files are handwritten models, so they are not compared.
+          diff -r -x FunsExternal.lean -x TypesExternal.lean "${RUNNER_TEMP}/out/Gate/Code" proofs/Gate/Code
 ```
 
 **Proof job.** It builds the Lean project, fails on `sorry` and on any warning,
