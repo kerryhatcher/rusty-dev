@@ -128,9 +128,7 @@ fn is_exact_toolchain(s: &str) -> bool {
         Some((c, r)) => (c, Some(r)),
         None => (v, None),
     };
-    if let Some(r) = rc
-        && (r.is_empty() || !r.bytes().all(|b| b.is_ascii_digit()))
-    {
+    if rc.is_some_and(|r| r.is_empty() || !r.bytes().all(|b| b.is_ascii_digit())) {
         return false;
     }
     let parts: Vec<&str> = core.split('.').collect();
