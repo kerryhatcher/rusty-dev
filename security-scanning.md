@@ -104,6 +104,127 @@ geiger:
 - For call-graph analysis of `unsafe`, filesystem, and network operations,
   you can use [`cargo-scan`](https://github.com/PLSysSec/cargo-scan).
 
+## Additional scanners
+
+The tools in this section overlap with `cargo-audit`, `cargo-deny`, and Trivy.
+Add a tool only when it finds a class of defect that the others do not find.
+Facts are correct on 2026-12-10.
+
+Pin each action to the full commit SHA of a release, never to a tag. The March
+2026 Trivy compromise changed 75 of the 76 `trivy-action` tags. Use the
+least `permissions` that the job needs. Each tool also has published
+security advisories, so keep it current.
+
+| Tool | What it adds | Cost on a public repository | Pinned release |
+|------|--------------|-----------------------------|----------------|
+| [CodeQL](https://github.com/github/codeql-action) | Source-level data-flow analysis for Rust. It needs no build step. | Free | `v4.39.6` |
+| [dependency-review-action](https://github.com/actions/dependency-review-action) | Checks the dependencies that a pull request adds or changes. Can enforce licence lists. | Free | `v5.0.1` |
+| [OSV-Scanner](https://google.github.io/osv-scanner/) | Reads `Cargo.lock` and uses OSV.dev data. Gives SARIF output. | Free | `v2.7.1` |
+| [TruffleHog](https://github.com/trufflesecurity/trufflehog) | Secret scanner that tests if a found credential is live | Free (AGPL-3.0) | `v3.100.1` |
+| [Harden-Runner](https://github.com/step-security/harden-runner) | Monitors, and can block, network traffic from the runner | Free community tier | `v2.24.0` |
+| [Syft](https://github.com/anchore/sbom-action) | Generates an SBOM in SPDX or CycloneDX format | Free | `v0.24.4` |
+| [Grype](https://github.com/anchore/scan-action) | Vulnerability scanner for files and images. An alternative to Trivy. | Free | `v7.4.3` |
+| [Semgrep CE](https://github.com/semgrep/semgrep) | Pattern rules that you can write yourself | Free (LGPL-2.1 engine) | `v1.189.0` |
+| [OpenSSF Scorecard](https://github.com/ossf/scorecard-action) | Scores the repository settings, such as pinning and branch protection | Free | `v2.6.0` |
+| [Socket](https://socket.dev/pricing) | Finds malicious or risky behavior in a crate | Free for open-source repositories | GitHub App |
+
+### CodeQL
+
+CodeQL analyzes Rust source for injection and unsafe data flow. Rust support is
+generally available, and it does not run a build
+([GitHub changelog](https://github.blog/changelog/2025-10-14-codeql-scanning-rust-and-c-c-without-builds-is-now-generally-available/)).
+It does not scan dependencies.
+
+```yaml
+permissions:
+  contents: read
+  security-events: write
+steps:
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    with:
+      persist-credentials: false
+  - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+    with:
+      languages: rust
+      build-mode: none
+  - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+```
+
+Do not use the `releases/latest` API for this repository. It returns a
+`codeql-bundle` tag. Use the highest `v4.x.y` tag.
+
+### Dependency review and OSV-Scanner
+
+`dependency-review-action` runs on a pull request. It fails the check when the
+change adds a dependency with a known vulnerability or a forbidden licence.
+`cargo-audit` scans the whole lockfile on a schedule and on each push. Use both.
+
+```yaml
+permissions:
+  contents: read
+steps:
+  - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+```
+
+OSV-Scanner reads the same RustSec data through OSV.dev, so it adds little to
+`cargo-audit`. Use it when you also scan other languages in the repository.
+Its documentation describes reusable workflows, and the pinned release is
+`v2.7.1`. Pin the workflow reference to a SHA as well.
+
+### Secret scanning
+
+Push protection and `gitleaks` find known token formats
+([above](#github-push-protection)). TruffleHog also tests whether a
+credential is live, so it reduces false positives. Set `fetch-depth: 0` on the
+checkout, and set the `version` input. Its default is `latest`, which is a
+moving target. Use `v3.100.1` or later.
+
+### Runner hardening
+
+Harden-Runner records the network calls of each job. A compromised action or a
+`build.rs` script can send secrets from the runner. Start with
+`egress-policy: audit`, then change to `block` with a list of allowed hosts.
+The community tier has had published egress-policy bypass advisories, so do not
+make it your only control.
+
+### SBOM and image scanning
+
+Syft produces an SBOM for the release. Attach it to the GitHub release, and
+refer to [Releases](releases.md) for attestation. Grype can scan an SBOM or an
+image. For a Rust crate it adds little to Trivy, so pick one of the two. Use
+Grype `v0.122.1` or later.
+
+### Semgrep CE
+
+Semgrep CE matches patterns inside one file or one function. Use it for
+project-specific rules, for example "do not call this internal API". It does
+not replace CodeQL for data flow. The Cargo dependency scan is in the paid
+Semgrep Supply Chain product, not in CE.
+
+### OpenSSF Scorecard
+
+Scorecard checks the repository, not the code. It reports on pinned actions,
+branch protection, token permissions, and more. It needs `id-token: write`
+and `security-events: write` to publish results. It does not run on forks.
+See [Enterprise readiness](enterprise-readiness.md) for how a score supports a
+procurement review.
+
+### Dependency updates: Renovate
+
+Dependabot is the default in this repository. Renovate is an alternative that
+reads `Cargo.toml` and updates `Cargo.lock`
+([Renovate docs](https://docs.renovatebot.com/modules/manager/cargo/)). It
+offers more grouping and scheduling rules. Neither tool finds vulnerabilities
+by itself. Renovate had several high-severity advisories in 2026, so keep a
+self-hosted instance current. See [Dependencies](dependencies.md).
+
+### Socket
+
+Socket is a GitHub App. It analyzes the behavior of a crate, for example network
+access or build scripts, and can find a malicious crate before a RustSec
+advisory exists. It supports crates.io only. Git and path dependencies are
+not resolved. The free plan has no limit on public repositories.
+
 ## Security scans in CI
 
 ```yaml
