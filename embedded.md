@@ -373,6 +373,18 @@ that could not be read are not listed here. Refer to
   POSIX-based operating system and recommends the PSE51 profile for
   safety-relevant, real-time embedded systems. Refer to the
   [AUTOSAR Adaptive Platform](https://www.autosar.org/standards/adaptive-platform).
+- **ARINC 653.** SAE lists "Avionics Application Software Standard Interface,
+  Part 1, Required Services" (ARINC 653P1-6, December 16, 2024). The ARINC 653
+  family defines the application interface for partitioned avionics operating
+  systems. The other parts and their current revisions are not checked here.
+  Get the documents from SAE.
+- **Filesystem and configuration conventions.** The Filesystem Hierarchy
+  Standard 3.0 (PDF publication date March 19, 2015; the Linux Foundation index
+  page says June 3, 2015) is at
+  [refspecs.linuxfoundation.org](https://refspecs.linuxfoundation.org/fhs.shtml).
+  The [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/)
+  is at version 0.8 (8 May 2021). Check both when your system targets Linux
+  userland.
 - **FACE.** The [FACE Technical Standard](https://www.opengroup.org/face) is
   The Open Group's Future Airborne Capability Environment standard.
 - **Boot requirements.** Arm's
@@ -384,7 +396,9 @@ that could not be read are not listed here. Refer to
   lets system designers create static software systems.
   [HAMR](https://hamr.sireum.org) generates Rust, C, and Slang code from models
   of critical systems. [Veecle OS](https://github.com/veecle) is written in
-  Rust.
+  Rust. [ELISA](https://elisa.tech) (Enabling Linux in Safety
+  Applications) is a project that works on using Linux in safety-critical
+  systems.
 
 ## Further reading
 
