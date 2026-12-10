@@ -54,7 +54,7 @@ second shows one of its findings.</sub>
 ## ✨ Features
 
 - **📏 One honest number** — three maturity levels (Baseline, Hardened,
-  Enterprise) from 60 rules, with a score for each level.
+  Enterprise) from 61 rules, with a score for each level.
 - **🔌 Offline and repeatable** — reads files only. It never runs `cargo` or
   any other program, and it never uses the network. The same files give the
   same report.
@@ -248,11 +248,11 @@ The tool reaches level N when every rule of levels 1 to N passes.
 | L3 | Enterprise | Provable releases and clear ownership | `cargo-vet`, [Trusted Publishing, SBOM, and provenance](https://github.com/kerryhatcher/rusty-dev/blob/main/releases.md), [`CODEOWNERS`](https://github.com/kerryhatcher/rusty-dev/blob/main/governance.md) |
 
 <details>
-<summary>All 60 rules by area</summary>
+<summary>All 61 rules by area</summary>
 
 | Area | Rules | Checks |
 |------|-------|--------|
-| `cargo` | 8 | Edition, MSRV, metadata, lints, workspace lints, resolver, dual license |
+| `cargo` | 9 | Edition, MSRV, metadata, lints, documented `unsafe`, workspace lints, resolver, dual license |
 | `toolchain` | 2 | Pinned toolchain, committed lockfile |
 | `ci` | 10 | Pull request workflow, `--locked`, pinned actions, read-only permissions, merge queue, MSRV job, PR title check |
 | `supply-chain` | 5 | `deny.toml`, minimum publish age, Dependabot, audit in CI, `cargo-vet` |
