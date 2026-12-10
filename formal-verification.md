@@ -320,9 +320,17 @@ jobs:
       - name: Release profile matches the extraction
         run: |
           set -euo pipefail
-          # The extraction below uses the dev profile, which checks overflow.
-          cargo build --release --lib --locked -v --target-dir "${RUNNER_TEMP}/rel" 2>&1 \
-            | grep -q 'overflow-checks=on'
+          # The extraction below uses the dev profile. Check both profiles.
+          dev="$(cargo build --lib --locked -v --target-dir "${RUNNER_TEMP}/dev" 2>&1)"
+          rel="$(cargo build --release --lib --locked -v --target-dir "${RUNNER_TEMP}/rel" 2>&1)"
+          if grep -q 'overflow-checks=off' <<<"${dev}"; then
+            echo "The dev profile has overflow checks off, so extraction wraps" >&2
+            exit 1
+          fi
+          if ! grep -q 'overflow-checks=on' <<<"${rel}"; then
+            echo "The release profile has overflow checks off" >&2
+            exit 1
+          fi
       - name: Extract and compare
         run: |
           set -euo pipefail
@@ -379,11 +387,15 @@ Notes:
   request that changes the verified crate, `proofs/`, or `versions.env`, and on
   `main`. A required check cannot be skipped by a `paths:` filter, so use a
   change-detection job as in [CI/CD pipeline](ci-cd.md).
-- The step "Release profile matches the extraction" looks for
-  `overflow-checks=on` in the verbose output of a release build. A local test
-  found the text when the profile sets `overflow-checks = true`, and no text
-  when it does not. This step was not tested in CI. If you extract with
-  `--release`, remove the step.
+- The step "Release profile matches the extraction" reads the verbose output
+  of a dev build and of a release build. Cargo prints `-C overflow-checks=on`
+  or `-C overflow-checks=off` only when the profile sets the value. A local test
+  found `overflow-checks=on` for a release profile that sets
+  `overflow-checks = true`, and `overflow-checks=off` for a dev profile that
+  sets `overflow-checks = false`. In both profiles the default prints nothing.
+  The step captures the output before it searches, so that `grep -q` does not
+  close the pipe while Cargo writes. This step was not tested in CI. If you
+  extract with `--release`, check the release profile only.
 - The axiom check was tested with `sorry`, which it finds. It was not tested
   with a plain `axiom` declaration.
 
