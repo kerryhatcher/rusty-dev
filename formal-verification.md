@@ -398,8 +398,9 @@ Notes:
   change-detection job as in [CI/CD pipeline](ci-cd.md).
 - The step "Release profile matches the extraction" reads the effective profile
   of the root unit from `cargo build --unit-graph`. This option needs a nightly
-  Cargo (`-Z unstable-options`). The step fails if the build fails or no root
-  unit exists. Build dependencies and other crates are not root units, so their
+  Cargo (`-Z unstable-options`). The option does not compile the crate, so this
+  step does not find build errors. Other CI jobs do that. The step fails if
+  Cargo cannot compute the graph or if no root unit exists. Build dependencies and other crates are not root units, so their
   profiles do not count. A local test on a one-crate project showed
   `overflow_checks` as `false` for the default release profile, `true` after
   `overflow-checks = true`, and `true` for the dev profile. The step script ran
