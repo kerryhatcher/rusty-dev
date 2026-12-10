@@ -54,7 +54,7 @@ second shows one of its findings.</sub>
 ## ✨ Features
 
 - **📏 One honest number** — three maturity levels (Baseline, Hardened,
-  Enterprise) from 51 rules, with a score for each level.
+  Enterprise) from 60 rules, with a score for each level.
 - **🔌 Offline and repeatable** — reads files only. It never runs `cargo` or
   any other program, and it never uses the network. The same files give the
   same report.
@@ -248,7 +248,7 @@ The tool reaches level N when every rule of levels 1 to N passes.
 | L3 | Enterprise | Provable releases and clear ownership | `cargo-vet`, [Trusted Publishing, SBOM, and provenance](https://github.com/kerryhatcher/rusty-dev/blob/main/releases.md), [`CODEOWNERS`](https://github.com/kerryhatcher/rusty-dev/blob/main/governance.md) |
 
 <details>
-<summary>All 51 rules by area</summary>
+<summary>All 60 rules by area</summary>
 
 | Area | Rules | Checks |
 |------|-------|--------|
@@ -261,6 +261,7 @@ The tool reaches level N when every rule of levels 1 to N passes.
 | `testing` | 5 | Tests, `cargo-nextest`, coverage, property tests, mutation testing |
 | `local-dev` | 3 | `justfile`, `.gitignore`, `AGENTS.md` |
 | `cli`, `gui`, `wasm`, `web-api`, `embedded` | 10 | Rules for one project type only |
+| `verification` | 9 | Only for a project with a Lean proof project (`lean-toolchain` and a lakefile): pinned toolchain and Aeneas commit, committed `lake-manifest.json`, no `sorry`, no undeclared `axiom`, checked release arithmetic, proof and drift jobs in CI, and `VERIFICATION.md`. The rules read files only. They show that a control is present, not that it works. |
 
 Run `bessemer --list-rules` for the IDs and `bessemer --explain <id>` for one
 rule.
