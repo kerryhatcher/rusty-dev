@@ -320,9 +320,11 @@ jobs:
       - name: Release profile matches the extraction
         run: |
           set -euo pipefail
-          # The extraction below uses the dev profile. Check both profiles.
-          dev="$(cargo build --lib --locked -v --target-dir "${RUNNER_TEMP}/dev" 2>&1)"
-          rel="$(cargo build --release --lib --locked -v --target-dir "${RUNNER_TEMP}/rel" 2>&1)"
+          crate=gate   # the name of the verified crate
+          # The extraction below uses the dev profile. Check both profiles for
+          # the verified crate only. Other crates can set their own profile.
+          dev="$(cargo build --lib --locked -v --target-dir "${RUNNER_TEMP}/dev" 2>&1 | grep -F -- "--crate-name ${crate} " || true)"
+          rel="$(cargo build --release --lib --locked -v --target-dir "${RUNNER_TEMP}/rel" 2>&1 | grep -F -- "--crate-name ${crate} " || true)"
           if grep -q 'overflow-checks=off' <<<"${dev}"; then
             echo "The dev profile has overflow checks off, so extraction wraps" >&2
             exit 1
@@ -394,8 +396,14 @@ Notes:
   `overflow-checks = true`, and `overflow-checks=off` for a dev profile that
   sets `overflow-checks = false`. In both profiles the default prints nothing.
   The step captures the output before it searches, so that `grep -q` does not
-  close the pipe while Cargo writes. This step was not tested in CI. If you
-  extract with `--release`, check the release profile only.
+  close the pipe while Cargo writes. The `--crate-name` filter limits the check
+  to the verified crate, because another crate can set its own profile. This
+  step was not tested in CI.
+- If you extract with `--release` (`charon cargo … -- --release`) and the release
+  profile has overflow checks off, the proof is about wrapping arithmetic. That
+  is a valid choice if the code is meant to wrap. Then replace this step with a
+  check that the release profile has no `overflow-checks=on`, and state the
+  choice in `VERIFICATION.md`.
 - The axiom check was tested with `sorry`, which it finds. It was not tested
   with a plain `axiom` declaration.
 
