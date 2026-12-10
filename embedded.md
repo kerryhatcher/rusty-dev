@@ -374,7 +374,7 @@ that could not be read are not listed here. Refer to
   safety-relevant, real-time embedded systems. Refer to the
   [AUTOSAR Adaptive Platform](https://www.autosar.org/standards/adaptive-platform).
 - **ARINC 653.** SAE lists "Avionics Application Software Standard Interface,
-  Part 1, Required Services" (ARINC 653P1-6, December 15, 2024). The ARINC 653
+  Part 1, Required Services" (ARINC 653P1-6, December 16, 2024). The ARINC 653
   family defines the application interface for partitioned avionics operating
   systems. The other parts and their current revisions are not checked here.
   Get the documents from SAE.
@@ -396,7 +396,7 @@ that could not be read are not listed here. Refer to
   lets system designers create static software systems.
   [HAMR](https://hamr.sireum.org) generates Rust, C, and Slang code from models
   of critical systems. [Veecle OS](https://github.com/veecle) is written in
-  Rust. [ELISA](https://elisa.tech) (Enabling Linux In Safety Critical
+  Rust. [ELISA](https://elisa.tech) (Enabling Linux in Safety
   Applications) is a project that works on using Linux in safety-critical
   systems.
 
