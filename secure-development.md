@@ -100,6 +100,25 @@ Record the values and conditions for these policies in the repository documentat
 | Network and files | Timeouts, payload limits, TLS 1.2 and 1.3 policy (`rustls`), directory access with `cap-std`, and removal of secrets from logs |
 | Dependencies | Permitted registries, minimum publication age, rolling MSRV, and `cargo vet` exemption expiration dates |
 
+For each approved `unsafe` or FFI boundary, record the safety invariant,
+the reviewer, and the checks that exercise the boundary. Document caller
+obligations in a `# Safety` section and local reasoning in a `SAFETY:`
+comment. Where performance justifies an exception, retain the benchmark.
+Test security-sensitive behavior on alternate paths, including cache hits and
+failed or cancelled operations.
+
+[Google unsafe-code guidance](https://google.github.io/styleguide/rustguide.html#unsafe-code) ·
+[Cloudflare Pingora incident write-up](https://blog.cloudflare.com/resolving-a-request-smuggling-vulnerability-in-pingora/)
+
+At a foreign-language boundary, define ownership and lifetime for buffers
+and returned handles, validate foreign input before constructing Rust types
+or references, and specify callback threading and unwind behavior. Review
+the safety contract after changes on either side. Review automatic fixes
+that touch security-sensitive code and record release-profile or compiler
+flag overrides that change safety or hardening behavior.
+
+[ANSSI Secure Rust checklist](https://anssi-fr.github.io/rust-guide/checklist.html)
+
 ## SSDF crosswalk
 
 The NIST SSDF has four groups. The table shows controls for each group.

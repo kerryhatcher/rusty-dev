@@ -39,6 +39,7 @@ failure when the project does not meet the requested level. See the
 | Path | What you'll find |
 | --- | --- |
 | [index.md](index.md) | Entry point and full contents of the guides |
+| [enterprise-rust-sources.md](enterprise-rust-sources.md) | Enterprise case studies, coding standards, and public-sector references |
 | [skills/](skills/) | General and application-specific agent skills |
 | [tools/bessemer/](tools/bessemer/) | Rust project checker, rules, fixtures, and tests |
 | [web/](web/) | Astro and Starlight documentation website |

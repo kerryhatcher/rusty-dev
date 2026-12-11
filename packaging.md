@@ -257,6 +257,24 @@ Distribution builds use their own compiler flags, not your
 versions behind. For a tool that changes quickly, tell these users to use the
 upstream archives or Homebrew.
 
+For enterprise Linux deployments, record the compiler and runtime targets
+supported by the distribution and verify them in CI. If a binary includes
+vendored or statically linked crates, record the dependency versions and who
+rebuilds affected packages when upstream ships a fix.
+
+[Ubuntu Rust packaging FAQ](https://ubuntu.com/project/docs/maintainers/niche-package-maintenance/rustc/rust-packaging-faq/) ·
+[Red Hat Rust Toolset](https://docs.redhat.com/en/documentation/red_hat_developer_tools/1/html/using_rust_1.92.0_toolset/rust-toolset)
+
+Track the exact native linkage in the shipping package. Ubuntu's MIR rules
+cover vendored crates and the treatment of bundled native sources. For a
+Fedora RPM with bundled crates, record versioned `Provides: bundled(crate(...))`
+metadata according to Fedora's packaging policy. Verify which compiler and
+toolset are supported for the specific RHEL release or image.
+
+[Ubuntu MIR Rust policy](https://ubuntu.com/project/docs/MIR/mir-rust/) ·
+[Fedora package review example](https://bugzilla.redhat.com/show_bug.cgi?format=multiple&id=2415364) ·
+[Red Hat Developer Tools](https://docs.redhat.com/en/documentation/red_hat_developer_tools/1/)
+
 Do these steps to make the source easy to package:
 
 1. Publish each crate to crates.io.

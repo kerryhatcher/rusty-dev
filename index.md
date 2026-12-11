@@ -15,6 +15,7 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 ## Contents
 
 - [Enterprise readiness guide](enterprise-readiness.md) — Project controls, owners, and records for adopters
+- [Enterprise Rust sources](enterprise-rust-sources.md) — Public coding guidance, adoption evidence, and procurement references
 - [Secure development lifecycle](secure-development.md) — Threat models, secure defaults, Rust safety checks, and SSDF
 - [Project configuration](scaffolding.md) — Cargo metadata, Rust edition, toolchain, and lints
 - [Code quality checks](code-quality.md) — Format, lint, documentation, and API compatibility checks

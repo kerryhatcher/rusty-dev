@@ -54,6 +54,19 @@ undocumented_unsafe_blocks = "warn"
 let pct = used.clamp(0.0, 100.0) as u8;
 ```
 
+## Shared API review
+
+Use upstream Rust formatting with the project's pinned formatter. For public
+APIs, use an enum for ambiguous boolean options and a structured error for
+failure that callers can recover from. Document panic conditions and common
+usage. Before exposing a dependency type, check its impact on supported
+versions and downstream compatibility. Follow host-project conventions when
+working in an SDK, Chromium, or the Linux kernel.
+
+[Rust Style Guide](https://doc.rust-lang.org/style-guide/) ·
+[Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html) ·
+[Microsoft Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/)
+
 ## `rust-toolchain.toml`
 
 ```toml
