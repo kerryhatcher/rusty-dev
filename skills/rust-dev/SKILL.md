@@ -116,6 +116,13 @@ For `deny.toml`, `supply-chain/config.toml`, `.github/dependabot.yml`, `SECURITY
 
 For CI workflow YAML, `pr-title.yml`, `release-plz` config, and release verification steps, read `references/ci-and-releases.md`.
 
+## Enterprise adoption and migration
+
+For a component migration, organization-wide Rust rollout, or customer
+assurance review, read [Enterprise adoption and assurance](references/enterprise-adoption.md).
+Use the project's existing supported targets and approval criteria when
+applying the guidance.
+
 ## Measure Maturity with `bessemer`
 
 `bessemer` checks a project against these standards. It reads files only: it does not run `cargo`, use the network, or use AI tokens. It reports a maturity level (L1 Baseline, L2 Hardened, L3 Enterprise) and gives a fix and a guide link for each gap.

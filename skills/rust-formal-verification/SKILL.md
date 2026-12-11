@@ -24,6 +24,15 @@ Climb the assurance ladder only as far as the risk needs. Stop at the first step
 
 Do not use a Lean proof for code with I/O, `unsafe`, floats, `dyn Trait`, or many dependencies. A proof says nothing about side channels, the compiler, code that is not extracted, callers that break the preconditions, or a build profile that was not extracted.
 
+For concurrent or stateful service changes, start with the invariant the
+customer observes. Compare implementation histories with a simple model
+under cancellation, timeouts, and injected failures. Record seeds and
+revisions for replay. Use these checks as validation evidence alongside
+any proof, and state which schedules, failures, and environments were covered.
+
+[AWS S3 Express validation](https://www.amazon.science/publications/validating-a-high-performance-cloud-object-store-with-lightweight-formal-methods) ·
+[Dropbox sync testing](https://dropbox.tech/infrastructure/-testing-our-new-sync-engine)
+
 ## Verified-core rules
 
 - Put the verified code in a small safe module or crate that production code calls directly. Do not write a separate "model" of it.

@@ -155,6 +155,23 @@ criteria = "safe-to-deploy"
 notes = "Reviewed by @owner on 2026-11-01; revisit by 2027-02-01 (#42)"
 ```
 
+Include build scripts, procedural macros, and native dependencies in the
+review. When importing an audit, check its criteria and confirm it covers the
+resolved version. Firefox checks audits when vendoring crates. Mozilla
+Application Services uses a lockfile-based workflow. Choose how to retain
+review evidence and deliver patches based on how the project builds and ships.
+
+[Firefox Rust build documentation](https://firefox-source-docs.mozilla.org/build/buildsystem/rust.html) ·
+[Mozilla Application Services dependency guidance](https://mozilla.github.io/application-services/book/dependency-management.html)
+
+Also review newly enabled features or native build paths when the crate
+version stays fixed. When importing an audit, record the issuing organization,
+criteria, version or delta, and local trust decision. Give each exception an
+owner, reason, and expiration or next review date.
+
+[Firefox Rust dependency process](https://firefox-source-docs.mozilla.org/build/buildsystem/rust.html) ·
+[ANSSI Secure Rust checklist](https://anssi-fr.github.io/rust-guide/checklist.html)
+
 ### Audit criteria
 
 The [built-in criteria](https://mozilla.github.io/cargo-vet/built-in-criteria.html)

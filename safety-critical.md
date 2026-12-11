@@ -155,6 +155,15 @@ publisher's text.
 
 ## Evidence for a specific project
 
+For NASA work, confirm software classification, assurance responsibilities,
+and toolchain acceptance with the project before selecting verification methods.
+For an aviation supplier project, obtain the program's tooling and acceptance
+requirements before relying on a tool qualification claim. Record the exact
+release, target, and library scope covered by the evidence.
+
+[NASA software engineering and assurance requirements](https://www.nasa.gov/intelligent-systems-division/software-management-office/nasa-software-engineering-procedural-requirements-standards-and-related-resources/) ·
+[Enterprise Rust source review](enterprise-rust-sources.md)
+
 Record the sector standard, revision, and applicable requirements. For each
 toolchain claim, record the release, target, library scope, and conditions
 from its qualification or certification documentation. Maintain separate

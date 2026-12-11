@@ -37,6 +37,20 @@ illustrates why configuration failure paths need tests. An oversized feature
 file triggered a panic in the replacement proxy. These public cases illustrate
 tradeoffs and provide no estimate of overall rewrite success rates.
 
+For a stateful migration, use [replayable tests and reference models](testing.md#reproduce-stateful-and-concurrent-failures)
+to exercise failures and recovery across deployments.
+
+Record the component owner, intended security or operational improvement,
+remaining memory-unsafe boundaries, and progress in the migration roadmap.
+Choose the scope per workload. Databento moved its market-data gateway to
+Rust while retaining its existing feed handler. Shopify compared old and
+new behavior against common specifications and rehearsed reversing traffic
+before expanding its storefront rollout.
+
+[Joint memory-safe roadmap guidance](https://www.cyber.gov.au/publication/the-case-for-memory-safe-roadmaps) ·
+[Databento feed handler decision](https://databento.com/blog/why-we-didnt-rewrite-our-feed-handler-in-rust) ·
+[Shopify storefront migration](https://shopify.engineering/rust)
+
 ## Sources
 
 - [&inator](https://doi.org/10.1145/3808270) and the [NDSS user study](https://www.ndss-symposium.org/ndss-paper/translating-c-to-rust-lessons-from-a-user-study/) examine ownership and interfaces during translation.

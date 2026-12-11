@@ -22,6 +22,27 @@ Use the same version of `rustfmt` locally and in CI. Specify the version in
 CI uses `cargo fmt --check`. The check fails if a file has an incorrect format.
 Before you push a change, use `just fmt-fix` or configure your editor to format on save.
 
+### Code review conventions
+
+Use the [Rust Style Guide](https://doc.rust-lang.org/style-guide/) as the
+formatting reference. Use descriptive module and item names, explicit imports
+in application code, and rustdoc examples for public APIs that callers need
+help using. Review expected errors, panic conditions, and safety contracts
+alongside signatures. Use lint exceptions with written reasons where a lint
+does not fit a supported target or API.
+
+For a shared library, keep the public surface small and use types for choices
+that would be ambiguous as booleans. Give callers structured errors where they
+need to recover and document when methods can fail or panic. Treat exposure of
+a dependency type in a public signature as a compatibility decision. For a
+client SDK, exercise common paths with runnable examples and document service
+defaults that affect callers, such as retries, deadlines, and pagination.
+
+[Rust API Guidelines](https://rust-lang.github.io/api-guidelines/checklist.html) ·
+[Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html) ·
+[Microsoft Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/) ·
+[Azure SDK Rust Guidelines](https://azure.github.io/azure-sdk/rust_introduction.html)
+
 ## Linting: `clippy` and `rustc`
 
 ```bash

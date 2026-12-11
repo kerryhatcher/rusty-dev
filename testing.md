@@ -197,6 +197,19 @@ Faults to inject:
 A test with an injected fault is `negative` if the specification names the
 failure, and `robustness` if it does not.
 
+### Reproduce stateful and concurrent failures
+
+Make randomized tests replayable. Capture the seed, revision, and relevant
+runtime configuration on failure. Route random choices and, where practical,
+scheduling and fault injection through test-controlled inputs. Use a simple
+reference model to check externally visible state after operations complete,
+time out, or are cancelled. For a critical service, consider running a
+model-backed canary across deployments to check behavior over time.
+
+[Dropbox sync testing](https://dropbox.tech/infrastructure/-testing-our-new-sync-engine) ·
+[AWS ShardStore](https://www.amazon.science/publications/using-lightweight-formal-methods-to-validate-a-key-value-storage-node-in-amazon-s3) ·
+[AWS S3 Express](https://www.amazon.science/publications/validating-a-high-performance-cloud-object-store-with-lightweight-formal-methods)
+
 ## Property-based testing
 
 Use [`proptest`](https://docs.rs/proptest) for parsers, state machines, and

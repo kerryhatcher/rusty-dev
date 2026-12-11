@@ -5,6 +5,9 @@ December 11, 2026. The migration sources also include earlier work and
 first-hand engineering reports. See the [proposed guide changes](proposal.md)
 for how to apply the evidence in rusty-dev.
 
+The [enterprise Rust source review](../../enterprise-rust-sources.md) records
+public coding practices, deployment cases, and government procurement references.
+
 ## Archived papers
 
 Each PDF is an unmodified copy of the linked source. The paper authors retain
