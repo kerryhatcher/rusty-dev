@@ -103,7 +103,11 @@ fn sarif_locations() {
 
 #[test]
 fn sarif_snapshot() {
-    insta::assert_snapshot!(render(&common::sample_report(), Format::Sarif, false).unwrap());
+    // The tool version changes with each release. Keep it out of the snapshot.
+    let sarif = render(&common::sample_report(), Format::Sarif, false)
+        .unwrap()
+        .replace(env!("CARGO_PKG_VERSION"), "[version]");
+    insta::assert_snapshot!(sarif);
 }
 
 #[test]
