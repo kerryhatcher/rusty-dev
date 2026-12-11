@@ -8,8 +8,8 @@
 <p align="center">
   <a href="https://github.com/kerryhatcher/rusty-dev/actions/workflows/bessemer.yml"><img src="https://github.com/kerryhatcher/rusty-dev/actions/workflows/bessemer.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://crates.io/crates/bessemer"><img src="https://img.shields.io/crates/v/bessemer.svg?color=F97316" alt="Version on crates.io"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-F97316.svg" alt="License: MIT"></a>
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.85%2B-F97316.svg" alt="Minimum supported Rust version: 1.85"></a>
+  <a href="#-license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-F97316.svg" alt="License: MIT OR Apache-2.0"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.96%2B-F97316.svg" alt="Minimum supported Rust version: 1.96"></a>
   <a href="https://sonarcloud.io/summary/overall?id=kerryhatcher_bessemer"><img src="https://sonarcloud.io/api/project_badges/measure?project=kerryhatcher_bessemer&metric=alert_status" alt="SonarCloud quality gate"></a>
 </p>
 
@@ -69,7 +69,7 @@ second shows one of its findings.</sub>
 - **🛡️ Safe on hostile projects** — files have a size limit, symlinks are not
   followed, and devices and pipes are skipped.
 - **🖥️ Runs everywhere** — tested on Linux, macOS, and Windows, on stable Rust
-  and on the minimum supported version (1.85).
+  and on the minimum supported version (1.96).
 
 ## 🚀 Quick Start
 
@@ -132,7 +132,7 @@ cd rusty-dev/tools/bessemer
 cargo install --path . --locked
 ```
 
-You need Rust 1.85 or later.
+You need Rust 1.96 or later.
 
 </details>
 
@@ -374,7 +374,9 @@ reports are important. Do not open a public issue. Follow
 
 ## 📄 License
 
-[MIT](LICENSE)
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option.
+
+Unless you state otherwise, any contribution that you submit for inclusion in this crate is under the same dual license, with no additional terms.
 
 ## 🙏 Acknowledgements
 

@@ -11,7 +11,7 @@ issue.
 
 You need a Rust toolchain. The file `rust-toolchain.toml` selects the stable
 channel with `rustfmt` and `clippy`. The minimum supported Rust version (MSRV)
-is **1.85**. It is the `rust-version` in `Cargo.toml`.
+is **1.96**. It is the `rust-version` in `Cargo.toml`.
 
 ```bash
 git clone https://github.com/kerryhatcher/rusty-dev
@@ -36,11 +36,18 @@ cargo test --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
 ```
 
+To run all checks with one command (`just ci`), install `just` and
+`cargo-nextest`:
+
+```bash
+cargo install --locked just cargo-nextest
+```
+
 CI also runs the tests on the MSRV. To do the same on your machine:
 
 ```bash
-rustup toolchain install 1.85 --profile minimal
-RUSTUP_TOOLCHAIN=1.85 cargo test --locked
+rustup toolchain install 1.96 --profile minimal
+RUSTUP_TOOLCHAIN=1.96 cargo test --locked
 ```
 
 ## How the code is organized
