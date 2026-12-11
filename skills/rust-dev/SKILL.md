@@ -78,6 +78,8 @@ cargo test --doc --all-features --locked   # omit if package has no library targ
 ### Testing Rules
 
 - **Runner**: Use `cargo-nextest` (process-per-test isolation) plus `cargo test --doc --locked` for library doctests.
+- **Test classes**: Put each test in one class by what it checks: positive (valid input gives the specified result), negative (invalid input or conditions are rejected as specified), or robustness (the code survives input or conditions it was not written for). Proptest, fuzzing, boundary values, and fault injection are techniques, not classes. Name tests with the scenario and result (`rejects_a_pool_larger_than_16_mib`); name property tests for the property.
+- **Fault injection**: To test a fallback branch, make the file path, reader, or process spawner a parameter and pass one that fails (missing file, truncated file, unreadable `/proc`, disconnected peer).
 - **Unit tests**: Place in `#[cfg(test)] mod tests` next to the code. Cover empty strings, zero, boundary values, invalid UTF-8, wrong types, missing fields, and every fallback branch.
 - **Integration tests**: Place in `tests/`. Invoke compiled binaries via `env!("CARGO_BIN_EXE_<name>")`, `assert_cmd`, or `snapbox`. Use `tempfile::tempdir()` for filesystem isolation. Never call `std::env::set_var` / `remove_var` in multithreaded tests (unsafe in Edition 2024); configure child `Command` env instead.
 - **Snapshots**: Use `insta` (`cargo insta review`) for large JSON, CLI output, or diagnostics.
