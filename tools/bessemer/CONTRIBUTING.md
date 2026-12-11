@@ -40,7 +40,7 @@ To run all checks with one command (`just ci`), install `just` and
 `cargo-nextest`:
 
 ```bash
-cargo install --locked just cargo-nextest
+cargo install --locked just cargo-nextest cargo-audit cargo-deny cargo-vet
 ```
 
 CI also runs the tests on the MSRV. To do the same on your machine:
