@@ -713,13 +713,29 @@ about 30 lines of Rust. Real projects need much more proof for each line of Rust
 
 ## Bessemer checks
 
-[Bessemer](https://github.com/kerryhatcher/rusty-dev/blob/main/tools/bessemer/README.md) has nine `verification/` rules. They apply
+[Bessemer](https://github.com/kerryhatcher/rusty-dev/blob/main/tools/bessemer/README.md) has nine `verification/` rules for Lean. They apply
 only if the project has a Lean project (a directory with `lean-toolchain` and a
 `lakefile.lean` or `lakefile.toml`, in the root or one level down). A project
 without one does not see them. The rules read files only. For example,
 `verification/no-sorry` is a text scan, and `lake build --wfail` in CI is the
 real check. A rule passes when the control is present. It does not show that
 the control works.
+
+Bessemer also has five `verus/` rules. They apply only if a package opts in with
+`[package.metadata.verus]` and `verify = true` (in the root package or in a
+workspace member). They check these controls:
+
+| Rule | Level | Control |
+|------|-------|---------|
+| `verus/vstd-pinned` | 2 | `vstd` has an exact version (`=`). |
+| `verus/ci-verify-job` | 2 | A workflow runs `cargo verus verify`, `focus`, or `build`. |
+| `verus/release-checksum` | 2 | A workflow downloads a Verus release and checks its sha256. |
+| `verus/no-cheating` | 3 | A workflow runs Verus with `--no-cheating`. |
+| `verus/trust-statement` | 3 | `VERIFICATION.md` names Verus, Z3, and `vstd`. |
+
+A project with a Lean project and a Verus package sees both rule sets. A project
+with neither sees none. The rules show that a control is present. The CI job is
+the evidence that the proof obligations passed.
 
 ## Checklist
 
