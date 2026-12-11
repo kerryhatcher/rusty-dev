@@ -7,7 +7,7 @@ instructions to examine a release and manage incidents.
 1. Publish the maintainer and security roles, `CODEOWNERS`, release approvers, and support policy.
 2. Link each release to its immutable source commit and protected CI build.
    Give the locked dependency versions, SHA-256 checksums, SBOM, Trusted
-   Publishing provenance, and SLSA attestations.
+   Publishing, and build attestations.
 3. Record the supported platforms, minimum supported Rust version (MSRV) policy, secure defaults, privilege
    limits, resource limits, and upgrade instructions.
 4. Give the private channel for vulnerability reports. Give response times
@@ -27,7 +27,7 @@ and third-party crates.
 | 1. Foundation | License terms, build instructions, and support policy | `README.md`, `LICENSE-MIT`, `LICENSE-APACHE`, `CONTRIBUTING.md`, minimum supported Rust version (MSRV), and platform tiers |
 | 2. Controlled development | Reviews and deterministic builds | GitHub Rulesets, `CODEOWNERS`, full commit SHAs for CI actions, `zizmor`, `--locked`, and `#[expect]` |
 | 3. Secure supply chain | Dependency audits and minimum publication age | `Cargo.lock`, `registry.global-min-publish-age` in `.cargo/config.toml` (Cargo 1.100 or later), Dependabot, `deny.toml`, and `cargo vet --locked` |
-| 4. Release verification | Release files that adopters can check | `release-plz` pull requests, crates.io OIDC Trusted Publishing, `cargo-auditable`, CISA 2026 SBOM, `SHA256SUMS`, and SLSA v1.2 attestations |
+| 4. Release verification | Release files that adopters can check | `release-plz` pull requests, crates.io OIDC Trusted Publishing, `cargo-auditable`, CISA 2026 SBOM, `SHA256SUMS`, and GitHub build attestations (SLSA v1.0 Build Level 2) |
 | 5. Maintenance | Support and incident response | `SECURITY.md`, `GOVERNANCE.md`, `SUPPORT.md`, scheduled scans, RustSec advisories, and deprecation notices |
 
 Complete stages 1 to 3 for a public repository. Before you offer the project
@@ -63,7 +63,10 @@ controls.
 - Make phishing-resistant multi-factor authentication mandatory for
   organization members. Give each team only the necessary permissions.
   Assign crates.io ownership to a GitHub team (`github:org:team`). Use crates.io
-  OIDC Trusted Publishing.
+  OIDC Trusted Publishing. After it works, enable **Trusted Publishing only**
+  in the crate settings on crates.io, so that token-based publishing is disabled.
+  crates.io blocks the `pull_request_target` and `workflow_run` triggers from
+  Trusted Publishing.
 - Set `permissions: contents: read` at the top of the workflow. Use each
   action's full 40-character commit SHA. Check the workflow with `zizmor`.
   Enable Secret Scanning Push Protection. Use protected GitHub environments
@@ -77,12 +80,14 @@ For each production release, publish and keep these records.
    `CHANGELOG.md` entry. Include the API and MSRV check results.
 2. **Binaries and checksums.** Build binaries with `cargo auditable build --release --locked`.
    Include `SHA256SUMS`.
-3. **SBOM.** Use CycloneDX (`cargo-cyclonedx`) or SPDX 2.3 (`cargo-sbom`).
+3. **SBOM.** Use CycloneDX (`cargo-cyclonedx`) or SPDX 2.3 (`syft` or `cargo-sbom`;
+   `cargo-sbom` has not had a release since 2025-06).
    Use the target and features of the release. Exclude development
    dependencies. Include component hashes, licenses, and the SBOM tool name.
    Record the transitive dependencies and how the tool made the SBOM.
 4. **Build and source provenance.** Use GitHub Artifact Attestations
-   (`actions/attest-build-provenance@v4`). Link each artifact digest to the
+   (`actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6`, v4.2.2;
+   `attest-build-provenance` is a wrapper around it). Link each artifact digest to the
    repository, commit, and release workflow. Give the instructions for
    `gh attestation verify`.
 5. **CI and audit results.** Include successful test logs for each platform.
@@ -126,9 +131,10 @@ later). Configure `[lints]` and use
 
 Enable `cargo-audit` and `cargo-deny`. Configure `cargo-vet` with peer
 audits and exemptions with time limits. Use `cargo vet --locked` in CI.
-Configure releases with `release-plz` and crates.io OIDC Trusted Publishing.
-Use `cargo-auditable` for binaries. Generate a CISA 2026 SBOM. Add build
-attestations with `actions/attest-build-provenance@v4`.
+Configure releases with `release-plz` and crates.io OIDC Trusted Publishing,
+and enable Trusted Publishing only. Use `cargo-auditable` for binaries.
+Generate a CISA 2026 SBOM. Add build attestations with `actions/attest`,
+pinned by full commit SHA.
 
 ### 6. Tests and incident response
 

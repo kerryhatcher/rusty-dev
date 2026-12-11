@@ -43,12 +43,12 @@ Use `fix(deps): ...` when a dependency security fix needs its own release.
 ## Automated Releases (`release-plz`)
 
 - `release-plz` runs `cargo-semver-checks` automatically, bumps versions, updates `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` in a reviewable Release PR, and publishes after human merge.
-- Use **crates.io OIDC Trusted Publishing** (ephemeral GitHub OIDC token, no long-lived `CARGO_REGISTRY_TOKEN`).
+- Use **crates.io OIDC Trusted Publishing** (ephemeral GitHub OIDC token, no long-lived `CARGO_REGISTRY_TOKEN`). Configure it on crates.io before the first trusted publish (the first release of a crate name is manual). The release job needs `permissions: id-token: write`. Do not add `rust-lang/crates-io-auth-action` or set `CARGO_REGISTRY_TOKEN` in a workflow that runs `release-plz release`. When it works, enable **Trusted Publishing only** in the crate settings. crates.io blocks `pull_request_target` and `workflow_run` from Trusted Publishing.
 - Build release binaries with `cargo-auditable` and `--locked`.
 - Attach to every GitHub Release:
   - SHA-256 checksums (`SHA256SUMS`)
-  - Software Bill of Materials (SBOM) meeting CISA 2026 minimum elements
-  - SLSA build provenance attestations (`actions/attest-build-provenance`)
+  - Software Bill of Materials (SBOM) meeting the CISA 2026 minimum elements: a component hash and hash algorithm, a license identifier, and a PURL or CPE for each component, and the SBOM's tool name, tool version, and generation context
+  - GitHub build provenance attestations with `actions/attest`, pinned by full SHA (SLSA v1.0 Build Level 2; `attest-build-provenance` is a wrapper)
   - Adopter verification commands (`sha256sum -c`, `gh attestation verify`)
 
 ## Governance & Repository Rulesets
