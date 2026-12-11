@@ -209,6 +209,15 @@ silent corruption at compile time and link time.
   reviewed modules with `// SAFETY:` comments. Refer to
   [Restrict `unsafe` code](scaffolding.md#restrict-unsafe-code).
 
+For a firmware migration, choose a component with a narrow interface and a
+testable contract. Keep a thin wrapper for the existing ABI and verify the
+allocator, panic behavior, and `no_std` feature graph on the real target.
+Where the same logic runs on an embedded device and a host service, keep
+platform I/O in adapters and test the common behavior on both builds.
+
+[Google's incremental firmware migration](https://security.googleblog.com/2024/09/deploying-rust-in-existing-firmware.html) ·
+[Samsung SmartThings Rule Engine](https://developer.samsung.com/smartthings/blog/en/2021/10/21/accelerating-home-automation-at-smartthings-with-rule-engine)
+
 ## Security and firmware updates
 
 Connected microcontrollers are exposed to both network and physical attackers.
@@ -374,10 +383,12 @@ that could not be read are not listed here. Refer to
   safety-relevant, real-time embedded systems. Refer to the
   [AUTOSAR Adaptive Platform](https://www.autosar.org/standards/adaptive-platform).
 - **ARINC 653.** SAE lists "Avionics Application Software Standard Interface,
-  Part 1, Required Services" (ARINC 653P1-6, December 16, 2024). The ARINC 653
-  family defines the application interface for partitioned avionics operating
-  systems. The other parts and their current revisions are not checked here.
-  Get the documents from SAE.
+  Part 1, Required Services" (ARINC 653P1-6, published December 16, 2024,
+  status Current) on
+  [SAE Mobilus](https://saemobilus.sae.org/standards/arinc653p1-6-653p1-6-avionics-application-software-standard-interface-part-1-required-services).
+  The ARINC 653 family defines the application interface for partitioned
+  avionics operating systems. The other parts and their current revisions are
+  not checked here. Get the documents from SAE.
 - **Filesystem and configuration conventions.** The Filesystem Hierarchy
   Standard 3.0 (PDF publication date March 19, 2015; the Linux Foundation index
   page says June 3, 2015) is at

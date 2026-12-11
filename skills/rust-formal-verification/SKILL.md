@@ -1,6 +1,6 @@
 ---
 name: rust-formal-verification
-description: Optional formal verification of a small safe Rust core with Charon, Aeneas, and Lean 4. Use when deciding whether a function needs a proof (assurance ladder from proptest to Miri, Kani, and Lean), writing a verified-core crate, extracting Rust to Lean, writing or repairing Lean proofs with step, step*, and scalar_tac, setting up drift and proof CI jobs, or reviewing theorem statements, preconditions, and axioms.
+description: Optional formal verification of a small Rust core with Charon, Aeneas, and Lean 4, or with Verus contracts. Use when deciding whether a function needs a proof (assurance ladder from proptest to Miri, Kani, and Lean), writing a verified-core crate, extracting Rust to Lean, writing or repairing Lean proofs with step, step*, and scalar_tac, setting up drift and proof CI jobs, or reviewing theorem statements, preconditions, and axioms.
 license: MIT
 metadata:
   author: kerryhatcher
@@ -23,6 +23,15 @@ Climb the assurance ladder only as far as the risk needs. Stop at the first step
 4. Lean proof: a property for all inputs, checked by the Lean kernel. It costs much more than the Rust code. Use it for a small, stable, high-value core, for example a parser invariant, a state machine, or arithmetic that must not overflow.
 
 Do not use a Lean proof for code with I/O, `unsafe`, floats, `dyn Trait`, or many dependencies. A proof says nothing about side channels, the compiler, code that is not extracted, callers that break the preconditions, or a build profile that was not extracted.
+
+For concurrent or stateful service changes, start with the invariant the
+customer observes. Compare implementation histories with a simple model
+under cancellation, timeouts, and injected failures. Record seeds and
+revisions for replay. Use these checks as validation evidence alongside
+any proof, and state which schedules, failures, and environments were covered.
+
+[AWS S3 Express validation](https://www.amazon.science/publications/validating-a-high-performance-cloud-object-store-with-lightweight-formal-methods) ·
+[Dropbox sync testing](https://dropbox.tech/infrastructure/-testing-our-new-sync-engine)
 
 ## Verified-core rules
 
@@ -55,6 +64,22 @@ The project `justfile` should have `extract`, `drift`, and `prove` recipes. `jus
 
 The Aeneas repository has agent documents in `documentation/skills/` (Apache-2.0): `aeneas-tactics-quickref`, `proof-patterns`, and others. Link to them. They change with each nightly, so check that they match the pinned tag. `lean-lsp-mcp` is optional for small proofs and useful for long ones.
 
+## Verus (alternative route)
+
+Verus proves a contract (`requires`, `ensures`, loop `invariant`, `decreases`) that sits in the Rust source, with an SMT solver (Z3). The guide section [Verus](https://github.com/kerryhatcher/rusty-dev/blob/main/formal-verification.md#verus) and the tested example `examples/verus-binary-search` have the details. Pick one route for each function.
+
+```bash
+cargo verus verify --locked                      # prove, vstd included
+cargo verus focus --locked -- --no-cheating      # prove, reject assume/admit/external_body in this crate
+verus negative/always_none.rs                    # a negative test: must fail
+```
+
+- Read `versions.env` for the pins: Verus release and sha256, Rust version, and the `vstd` version in `Cargo.toml`. Change them together, and only when the user asks.
+- Do not put `--no-cheating` on `cargo verus verify`. It reaches `vstd` and fails.
+- Never add `assume`, `admit`, `#[verifier::external_body]`, `assume_specification`, or an `axiom`. Never edit `requires`, `ensures`, or the executable code to make a proof pass. If the proof does not work, report the Verus error and say whether the contract looks false. `--no-cheating` does not catch a weakened contract, so a person reviews that diff.
+- State both outcomes in `ensures` (for example `Some` and `None`). Keep a negative test that shows a cheating body fails, and check its error message.
+- A person reviews `requires`, `ensures`, the trusted modules, and the pins. List the trusted base in `VERIFICATION.md`: Verus, Z3, the Rust compiler, `vstd`, and every assumption.
+
 ## Guard rules
 
 Never do these to make a proof pass, unless the user agrees in this conversation:
@@ -77,11 +102,17 @@ If the proof does not work, stop. Report the goal state, and say whether the sta
 
 A person does not need to read the proof bodies, because the kernel checks them. Put `Spec.lean`, `statements.lock`, the external files, `versions.env`, and `VERIFICATION.md` under `CODEOWNERS`. List theorems, preconditions, axioms, the trusted base, and what is out of scope in `VERIFICATION.md`.
 
-## CI
+## Lean CI
 
 Use two jobs, with pins from `versions.env` and actions pinned by full SHA:
 
 - **Drift**: extract again into a fresh directory and compare with `diff -r` (exclude the two handwritten External files). Also check that the release profile has checked arithmetic.
 - **Proof**: `lake build --wfail`, then an axiom allow-list check. Cache the Lean and Mathlib build (about 2 GB).
 
-The complete workflows are in the guide.
+See the [Lean CI guide](https://github.com/kerryhatcher/rusty-dev/blob/main/formal-verification.md#ci) for the complete workflows.
+
+## Verus CI
+
+Install the pinned Rust toolchain and verify the downloaded Verus release checksum. Run `cargo verus verify --locked`, then `cargo verus focus --locked -- --no-cheating`, the negative tests, and `cargo test --locked`. See the [Verus CI guide](https://github.com/kerryhatcher/rusty-dev/blob/main/formal-verification.md#ci-1) for the full workflow.
+
+Bessemer checks for proof controls in project files. The verification jobs establish whether the proof obligations pass. See the [Bessemer checks](https://github.com/kerryhatcher/rusty-dev/blob/main/formal-verification.md#bessemer-checks) for the Lean and Verus rule sets.

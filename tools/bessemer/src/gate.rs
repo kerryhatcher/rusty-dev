@@ -39,7 +39,7 @@ pub fn blocking(threshold: Threshold, errors: u32, warnings: u32) -> u32 {
     match threshold {
         Threshold::Never => 0,
         Threshold::Error => errors,
-        Threshold::Warn => errors + warnings,
+        Threshold::Warn => errors.saturating_add(warnings),
     }
 }
 
@@ -127,30 +127,41 @@ mod tests {
             ]
         }
 
-        // The counts stay below half of `u32::MAX`, so that the sum cannot overflow.
-        // The Lean proofs assume that the sum does not overflow (proofs/Gate/Spec.lean,
-        // VERIFICATION.md). Release builds check for overflow.
-        const MAX: u32 = u32::MAX / 2;
-
         proptest! {
             #[test]
-            fn blocking_never_exceeds_the_findings(t in threshold(), e in 0..=MAX, w in 0..=MAX) {
-                prop_assert!(blocking(t, e, w) <= e + w);
+            fn blocking_never_exceeds_the_findings(t in threshold(), e in 0..=u32::MAX, w in 0..=u32::MAX) {
+                prop_assert!(u64::from(blocking(t, e, w)) <= u64::from(e) + u64::from(w));
             }
 
             #[test]
-            fn gate_passes_exactly_when_nothing_blocks(t in threshold(), e in 0..=MAX, w in 0..=MAX) {
+            fn warn_counts_errors_and_warnings_without_overflow(e in 0..=u32::MAX, w in 0..=u32::MAX) {
+                let sum = u64::from(e) + u64::from(w);
+                prop_assert_eq!(u64::from(blocking(Threshold::Warn, e, w)), sum.min(u64::from(u32::MAX)));
+            }
+
+            #[test]
+            fn warn_passes_only_without_findings(e in 0..=u32::MAX, w in 0..=u32::MAX) {
+                prop_assert_eq!(gate_passed(Threshold::Warn, e, w), e == 0 && w == 0);
+            }
+
+            #[test]
+            fn error_passes_only_without_errors(e in 0..=u32::MAX, w in 0..=u32::MAX) {
+                prop_assert_eq!(gate_passed(Threshold::Error, e, w), e == 0);
+            }
+
+            #[test]
+            fn gate_passes_exactly_when_nothing_blocks(t in threshold(), e in 0..=u32::MAX, w in 0..=u32::MAX) {
                 prop_assert_eq!(gate_passed(t, e, w), blocking(t, e, w) == 0);
             }
 
             #[test]
-            fn never_always_passes(e in 0..=MAX, w in 0..=MAX) {
+            fn never_always_passes(e in 0..=u32::MAX, w in 0..=u32::MAX) {
                 prop_assert!(gate_passed(Threshold::Never, e, w));
             }
 
             #[test]
             fn more_findings_never_make_the_gate_pass(
-                t in threshold(), e in 0..=MAX / 2, w in 0..=MAX / 2, de in 0..=MAX / 2, dw in 0..=MAX / 2,
+                t in threshold(), e in 0..=u32::MAX / 2, w in 0..=u32::MAX / 2, de in 0..=u32::MAX / 2, dw in 0..=u32::MAX / 2,
             ) {
                 prop_assert!(blocking(t, e, w) <= blocking(t, e + de, w + dw));
             }

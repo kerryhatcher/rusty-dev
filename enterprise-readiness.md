@@ -144,6 +144,17 @@ be correct for all inputs, add Lean proofs. Do an exercise for private
 disclosure and RustSec submission. Review `cargo-vet` and `deny.toml`
 expiration dates each quarter. Add a regression check after each incident.
 
+## Ownership for Rust across teams
+
+Name a team to own the approved compiler and target matrix, CI templates,
+shared libraries, debugger support, and developer onboarding. Give production
+teams a way to escalate incidents and dependency rebuild requests to that team.
+Before adding a workload to the supported list, record who owns deployment
+and which compatibility guarantees users can rely on.
+
+[Meta's supported-language guidance](https://engineering.fb.com/2022/07/27/developer-tools/programming-languages-endorsed-for-server-side-use-at-meta/) ·
+[Enterprise Rust source review](enterprise-rust-sources.md)
+
 ## Procurement and regulatory references
 
 Keep records that link the repository controls to the applicable frameworks.
@@ -157,6 +168,21 @@ Keep records that link the repository controls to the applicable frameworks.
   requirements. An agency can make CISA attestations and SBOMs
   mandatory in a contract. Refer to CISA's July 2026 Minimum Elements for
   SBOMs. Get legal or compliance review before you sign an attestation.
+- **State and local procurement.** Confirm the buyer's secure development,
+  testing, and cloud assurance requirements in the solicitation. Record the
+  responsible team and acceptance evidence for each requirement. New York State
+  includes specific development and coding standards in some solicitations.
+  New York City publishes a citywide application security policy.
+  [New York State procurement example](https://gaming.ny.gov/system/files/documents/2024/08/c202104-banking-rfp_full-rfp_0.pdf#page=32) ·
+  [NYC application security policy](https://www.nyc.gov/assets/oti/downloads/pdf/vendor-resources/citywide-application-security-p-as-01.pdf)
+- **DoD, NASA, and NATO.** Ask the program which language and toolchain it
+  permits, which standard and revision apply, and what evidence it accepts.
+  Record NATO interface profiles that the solicitation cites alongside the
+  interoperability tests. For NASA, confirm software classification and
+  assurance responsibilities before selecting verification methods.
+  [DoD Software Acquisition Pathway](https://www.esd.whs.mil/Portals/54/Documents/DD/issuances/dodi/500087p.pdf) ·
+  [NASA requirements](https://www.nasa.gov/intelligent-systems-division/software-management-office/nasa-software-engineering-procedural-requirements-standards-and-related-resources/) ·
+  [NATO interoperability profiles](https://nhqc3s.hq.nato.int/apps/architecture/nisp/pdf/NISP-Vol1-v15-release.pdf)
 - **European Union.** Article 14 of the Cyber Resilience Act (CRA) sets
   24-hour and 72-hour reporting deadlines for actively exploited
   vulnerabilities. These obligations started on September 11, 2026.
@@ -200,7 +226,13 @@ Keep records that link the repository controls to the applicable frameworks.
   exist, so read the consolidated text. In the United States, NIAP publishes
   the "Protection Profile for General Purpose Operating Systems", version 4.3
   (2022-09-27), which describes the security functions of operating systems in
-  Common Criteria terms.
+  Common Criteria terms. NIAP also published the "Protection Profile for
+  Separation Kernels in Environments Requiring High Robustness" (SKPP, version
+  1.03, dated 2007-06-29) for separation kernels and hypervisors. NIAP lists a
+  sunset date of 2011-09-01 for it, so treat it as history, not an active
+  evaluation route. The catalogue entry is on
+  [NIAP](https://www.niap-ccevs.org/protectionprofiles/65) and a copy is in
+  [docs/sources](docs/sources/niap-skpp-hr-v1.03-2007-06-29.pdf).
 - **Automotive and avionics security.** ISO/SAE 21434, "Road Vehicles -
   Cybersecurity Engineering", was issued on 2021-08-31 and SAE lists it as
   current (DOI 10.4271/ISO/SAE21434). EUROCAE ED-202B, "Airworthiness
@@ -211,6 +243,24 @@ Keep records that link the repository controls to the applicable frameworks.
   [OpenSSF Scorecard](https://scorecard.dev/), and
   [OpenSSF OSPS Baseline](https://baseline.openssf.org/) give adopters
   information about project controls.
+
+### Trace requirements to evidence
+
+For a procurement or regulated release, record the issuer, revision, applicable
+clause, owner, evidence location, and acceptance status. Use the contract and
+official text to determine applicability. Keep advisory practices, draft
+standards, and binding requirements distinguishable in the record.
+
+For example, a secure development requirement may point to the approved
+threat model and CI review record. A NATO interface requirement may point to a
+named profile and conformance test. A customer vulnerability-handling
+requirement may point to the notification owner, reporting procedure, and
+release inventory used to identify affected versions.
+
+[New York State secure SDLC](https://its.ny.gov/secure-system-development-life-cycle) ·
+[UK Software Security Code of Practice](https://www.ncsc.gov.uk/section/software-security-code-of-practice/overview) ·
+[ASD software development guidance](https://www.cyber.gov.au/ism/2026-09/guidelines-for-software-development) ·
+[Enterprise Rust sources](enterprise-rust-sources.md)
 
 ## Source documents
 

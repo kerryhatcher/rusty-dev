@@ -5,7 +5,7 @@
 version = "0.10"
 
 [policy.bessemer]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [[exemptions.aho-corasick]]
 version = "1.1.5"
@@ -41,10 +41,6 @@ criteria = "safe-to-run"
 
 [[exemptions.autocfg]]
 version = "1.5.1"
-criteria = "safe-to-deploy"
-
-[[exemptions.bessemer]]
-version = "0.1.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.bit-set]]

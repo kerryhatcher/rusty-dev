@@ -223,8 +223,11 @@ fn gate_for(config: &Config, summary: &Summary, level: u8) -> Gate {
         FailOn::Error => gate::Threshold::Error,
         FailOn::Warn => gate::Threshold::Warn,
     };
-    let blocking = gate::blocking(threshold, summary.errors, summary.warnings);
-    if blocking > 0 {
+    // `gate_passed` is the decision with proofs (proofs/Gate/Spec.lean). `blocking` only gives
+    // the number for the message.
+    let passed = gate::gate_passed(threshold, summary.errors, summary.warnings);
+    if !passed {
+        let blocking = gate::blocking(threshold, summary.errors, summary.warnings);
         Gate {
             passed: false,
             reason: format!(
@@ -256,6 +259,41 @@ mod tests {
     use crate::rule::{Outcome, ProjectType, Rule, Severity, Status, Tier};
     use std::fs;
     use tempfile::TempDir;
+
+    fn summary(errors: u32, warnings: u32) -> Summary {
+        Summary {
+            passed: 0,
+            failed: errors.saturating_add(warnings),
+            skipped: 0,
+            exempt: 0,
+            errors,
+            warnings,
+            infos: 0,
+        }
+    }
+
+    #[test]
+    fn gate_uses_the_proven_decision_for_every_threshold() {
+        let cases = [
+            (FailOn::Error, 0, 5, true),
+            (FailOn::Error, 1, 0, false),
+            (FailOn::Warn, 0, 1, false),
+            (FailOn::Warn, 0, 0, true),
+            (FailOn::Never, 7, 7, true),
+            // The counts that overflowed `u32` before the sum saturated.
+            (FailOn::Warn, u32::MAX, u32::MAX, false),
+            (FailOn::Error, u32::MAX, u32::MAX, false),
+            (FailOn::Never, u32::MAX, u32::MAX, true),
+        ];
+        for (fail_on, errors, warnings, expected) in cases {
+            let config = Config {
+                fail_on,
+                ..Config::default()
+            };
+            let gate = gate_for(&config, &summary(errors, warnings), 1);
+            assert_eq!(gate.passed, expected, "{fail_on:?} {errors} {warnings}");
+        }
+    }
 
     struct Stub {
         id: &'static str,

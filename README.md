@@ -39,10 +39,12 @@ failure when the project does not meet the requested level. See the
 | Path | What you'll find |
 | --- | --- |
 | [index.md](index.md) | Entry point and full contents of the guides |
+| [enterprise-rust-sources.md](enterprise-rust-sources.md) | Enterprise case studies, coding standards, and public-sector references |
 | [skills/](skills/) | General and application-specific agent skills |
 | [tools/bessemer/](tools/bessemer/) | Rust project checker, rules, fixtures, and tests |
 | [web/](web/) | Astro and Starlight documentation website |
 | [docs/](docs/) | Design and implementation notes |
+| [docs/research/](docs/research/) | Rust research, licensed papers, and proposed guide changes |
 
 ## 🤖 Use the agent skills
 
@@ -96,4 +98,5 @@ security issues through the process in [SECURITY.md](SECURITY.md).
 
 ## 📄 License
 
-This repository is available under the [MIT license](LICENSE).
+The project is available under the [MIT license](LICENSE). Third-party papers
+carry the licenses listed in the [research index](docs/research/README.md).

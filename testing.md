@@ -197,6 +197,19 @@ Faults to inject:
 A test with an injected fault is `negative` if the specification names the
 failure, and `robustness` if it does not.
 
+### Reproduce stateful and concurrent failures
+
+Make randomized tests replayable. Capture the seed, revision, and relevant
+runtime configuration on failure. Route random choices and, where practical,
+scheduling and fault injection through test-controlled inputs. Use a simple
+reference model to check externally visible state after operations complete,
+time out, or are cancelled. For a critical service, consider running a
+model-backed canary across deployments to check behavior over time.
+
+[Dropbox sync testing](https://dropbox.tech/infrastructure/-testing-our-new-sync-engine) ·
+[AWS ShardStore](https://www.amazon.science/publications/using-lightweight-formal-methods-to-validate-a-key-value-storage-node-in-amazon-s3) ·
+[AWS S3 Express](https://www.amazon.science/publications/validating-a-high-performance-cloud-object-store-with-lightweight-formal-methods)
+
 ## Property-based testing
 
 Use [`proptest`](https://docs.rs/proptest) for parsers, state machines, and
@@ -251,6 +264,18 @@ Bessemer checks for a dev-dependency with `testing/property-tests` (L3).
   risk. Refer to [Formal verification](formal-verification.md).
 
 Bessemer checks mutation testing with `testing/mutation` (L3).
+
+## API contracts and migration comparisons
+
+Turn each precondition into an assertion. For a parse API that accepts up to
+64 KiB, test one byte below the limit, at the limit, and one byte over it.
+Assert the returned error variant and that rejection leaves state intact.
+When a production input exposes a defect, reduce it to the smallest input
+that still fails and run the regression against the fixed build. For a port,
+run the same inputs against both versions as described in the
+[migration guide](rust-migrations.md#validate-the-migration).
+
+[RustGTC](https://doi.org/10.1145/3832783.3837531) · [RICE](https://doi.org/10.1145/3832277)
 
 ## Regression tests
 

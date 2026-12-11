@@ -1,6 +1,6 @@
 [package]
 name = "bessemer"
-version = "0.1.0"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.96"
 description = "Check a Rust project against the rusty-dev best practices and report its maturity level"
@@ -14,6 +14,21 @@ exclude = ["rust-toolchain.toml", "proofs", "versions.env", "justfile", "VERIFIC
 # The Lean proofs in proofs/ assume checked arithmetic (see VERIFICATION.md).
 [profile.release]
 overflow-checks = true
+
+# The profile that `dist` builds release binaries with. It inherits `overflow-checks = true`.
+[profile.dist]
+inherits = "release"
+lto = "thin"
+
+# `cargo binstall bessemer` downloads the archive that `dist` builds. The tag is `bessemer-v<version>`
+# and the archive is `bessemer-<target>.tar.xz` (`.zip` on Windows) with a folder of the same name.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/bessemer-v{ version }/{ name }-{ target }{ archive-suffix }"
+bin-dir = "{ name }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "txz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
 
 [lints.rust]
 unsafe_code = "forbid"
