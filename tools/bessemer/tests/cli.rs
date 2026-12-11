@@ -431,6 +431,50 @@ fn closed_stdout_pipe_does_not_stop_output_files() {
 }
 
 #[test]
+fn nested_crate_finds_dist_config_at_the_repository_root() {
+    let d = TempDir::new().unwrap();
+    fs::write(d.path().join(".git"), "gitdir: /example\n").unwrap();
+    fs::create_dir_all(d.path().join("tools/demo/src")).unwrap();
+    fs::write(
+        d.path().join("tools/demo/Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nclap = { version = \"4\", features = [\"derive\"] }\n",
+    )
+    .unwrap();
+    fs::write(d.path().join("tools/demo/src/main.rs"), "fn main() {}\n").unwrap();
+    let dist_status = |d: &TempDir| {
+        let a = cmd()
+            .arg(d.path().join("tools/demo"))
+            .args([
+                "--format",
+                "json",
+                "--fail-on",
+                "never",
+                "--project-type",
+                "cli-tui",
+            ])
+            .assert()
+            .success();
+        let v: serde_json::Value = serde_json::from_str(&stdout(&a)).unwrap();
+        v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "cli/dist")
+            .unwrap()["status"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(dist_status(&d), "fail");
+    fs::write(
+        d.path().join("dist-workspace.toml"),
+        "[workspace]\nmembers = [\"cargo:tools/demo\"]\n",
+    )
+    .unwrap();
+    assert_eq!(dist_status(&d), "pass");
+}
+
+#[test]
 fn nested_crate_discovers_repository_files() {
     let d = TempDir::new().unwrap();
     let source = fixture("nested-repo");

@@ -28,15 +28,25 @@ theorem blocking_error_spec (e w : U32) :
     gate.blocking gate.Threshold.Error e w ⦃ r => r.val = e.val ⦄ :=
   Proofs.blocking_error_proof e w
 
-/-- With `fail-on = warn`, the blocking count is errors plus warnings. The precondition is that
-the sum does not overflow `u32`. -/
-theorem blocking_warn_spec (e w : U32) (h : e.val + w.val ≤ U32.max) :
-    gate.blocking gate.Threshold.Warn e w ⦃ r => r.val = e.val + w.val ⦄ :=
-  Proofs.blocking_warn_proof e w h
+/-- With `fail-on = warn`, the blocking count is errors plus warnings, capped at `u32::MAX`.
+There is no precondition. -/
+theorem blocking_warn_spec (e w : U32) :
+    gate.blocking gate.Threshold.Warn e w ⦃ r => r.val = min (e.val + w.val) U32.max ⦄ :=
+  Proofs.blocking_warn_proof e w
 
 /-- With `fail-on = error`, the gate passes if and only if there are no errors. -/
 theorem gate_passed_error_spec (e w : U32) :
     gate.gate_passed gate.Threshold.Error e w ⦃ r => (r = true ↔ e.val = 0) ⦄ :=
   Proofs.gate_passed_error_proof e w
+
+/-- With `fail-on = warn`, the gate passes if and only if there are no errors and no warnings. -/
+theorem gate_passed_warn_spec (e w : U32) :
+    gate.gate_passed gate.Threshold.Warn e w ⦃ r => (r = true ↔ e.val = 0 ∧ w.val = 0) ⦄ :=
+  Proofs.gate_passed_warn_proof e w
+
+/-- With `fail-on = never`, the gate always passes. -/
+theorem gate_passed_never_spec (e w : U32) :
+    gate.gate_passed gate.Threshold.Never e w ⦃ r => r = true ⦄ :=
+  Proofs.gate_passed_never_proof e w
 
 end Gate.Spec

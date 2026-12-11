@@ -228,10 +228,10 @@ pub(super) fn shell_commands(script: &str) -> Vec<Vec<String>> {
             }
             ';' | '|' | '&' | '\n' => {
                 end_word(&mut words, &mut word, &mut in_word);
-                if ch == '\n' {
-                    if let Some(delimiter) = heredoc_delimiter(&words) {
-                        skip_heredoc_body(&mut chars, &delimiter);
-                    }
+                if ch == '\n'
+                    && let Some(delimiter) = heredoc_delimiter(&words)
+                {
+                    skip_heredoc_body(&mut chars, &delimiter);
                 }
                 if !words.is_empty() {
                     out.push(std::mem::take(&mut words));

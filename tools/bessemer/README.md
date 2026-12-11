@@ -8,8 +8,8 @@
 <p align="center">
   <a href="https://github.com/kerryhatcher/rusty-dev/actions/workflows/bessemer.yml"><img src="https://github.com/kerryhatcher/rusty-dev/actions/workflows/bessemer.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://crates.io/crates/bessemer"><img src="https://img.shields.io/crates/v/bessemer.svg?color=F97316" alt="Version on crates.io"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-F97316.svg" alt="License: MIT"></a>
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.85%2B-F97316.svg" alt="Minimum supported Rust version: 1.85"></a>
+  <a href="#-license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-F97316.svg" alt="License: MIT OR Apache-2.0"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.96%2B-F97316.svg" alt="Minimum supported Rust version: 1.96"></a>
   <a href="https://sonarcloud.io/summary/overall?id=kerryhatcher_bessemer"><img src="https://sonarcloud.io/api/project_badges/measure?project=kerryhatcher_bessemer&metric=alert_status" alt="SonarCloud quality gate"></a>
 </p>
 
@@ -54,7 +54,7 @@ second shows one of its findings.</sub>
 ## ✨ Features
 
 - **📏 One honest number** — three maturity levels (Baseline, Hardened,
-  Enterprise) from 61 rules, with a score for each level.
+  Enterprise) from 66 rules, with a score for each level.
 - **🔌 Offline and repeatable** — reads files only. It never runs `cargo` or
   any other program, and it never uses the network. The same files give the
   same report.
@@ -69,7 +69,7 @@ second shows one of its findings.</sub>
 - **🛡️ Safe on hostile projects** — files have a size limit, symlinks are not
   followed, and devices and pipes are skipped.
 - **🖥️ Runs everywhere** — tested on Linux, macOS, and Windows, on stable Rust
-  and on the minimum supported version (1.85).
+  and on the minimum supported version (1.96).
 
 ## 🚀 Quick Start
 
@@ -132,7 +132,7 @@ cd rusty-dev/tools/bessemer
 cargo install --path . --locked
 ```
 
-You need Rust 1.85 or later.
+You need Rust 1.96 or later.
 
 </details>
 
@@ -248,7 +248,7 @@ The tool reaches level N when every rule of levels 1 to N passes.
 | L3 | Enterprise | Provable releases and clear ownership | `cargo-vet`, [Trusted Publishing, SBOM, and provenance](https://github.com/kerryhatcher/rusty-dev/blob/main/releases.md), [`CODEOWNERS`](https://github.com/kerryhatcher/rusty-dev/blob/main/governance.md) |
 
 <details>
-<summary>All 61 rules by area</summary>
+<summary>All 66 rules by area</summary>
 
 | Area | Rules | Checks |
 |------|-------|--------|
@@ -262,6 +262,7 @@ The tool reaches level N when every rule of levels 1 to N passes.
 | `local-dev` | 3 | `justfile`, `.gitignore`, `AGENTS.md` |
 | `cli`, `gui`, `wasm`, `web-api`, `embedded` | 10 | Rules for one project type only |
 | `verification` | 9 | Only for a project with a Lean proof project (`lean-toolchain` and a lakefile): pinned toolchain and Aeneas commit, committed `lake-manifest.json`, no `sorry`, no undeclared `axiom`, checked release arithmetic, proof and drift jobs in CI, and `VERIFICATION.md`. The rules read files only. They show that a control is present, not that it works. |
+| `verus` | 5 | Only for a package with `[package.metadata.verus]` and `verify = true`: exact `vstd` version, a CI job that runs `cargo verus`, a checksum of the downloaded Verus release, `--no-cheating`, and a `VERIFICATION.md` that names Verus, Z3, and `vstd`. The rules read files only. A project can have both the Lean rules and the Verus rules. |
 
 Run `bessemer --list-rules` for the IDs and `bessemer --explain <id>` for one
 rule.
@@ -374,7 +375,9 @@ reports are important. Do not open a public issue. Follow
 
 ## 📄 License
 
-[MIT](LICENSE)
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option.
+
+Unless you state otherwise, any contribution that you submit for inclusion in this crate is under the same dual license, with no additional terms.
 
 ## 🙏 Acknowledgements
 

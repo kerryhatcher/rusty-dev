@@ -625,6 +625,34 @@ mod tests {
     use super::*;
     use crate::testutil::{failure, passes, project};
 
+    mod properties {
+        use super::super::lean_code_tokens;
+        use proptest::prelude::*;
+
+        proptest! {
+            /// The scanner reads untrusted files. It must not panic, and it must give lines
+            /// that exist in the text.
+            #[test]
+            fn lean_scanner_handles_any_text(text in "\\PC{0,400}") {
+                let lines = u32::try_from(text.matches('\n').count()).unwrap() + 1;
+                for (line, token) in lean_code_tokens(&text) {
+                    prop_assert!((1..=lines).contains(&line));
+                    prop_assert!(!token.is_empty());
+                }
+            }
+
+            #[test]
+            fn text_inside_a_comment_or_string_is_never_a_token(word in "[a-z]{1,12}") {
+                let in_line_comment = format!("-- {word}\n");
+                let in_block_comment = format!("/- {word} -/\n");
+                let in_string = format!("\"{word}\"\n");
+                for src in [in_line_comment, in_block_comment, in_string] {
+                    prop_assert!(lean_code_tokens(&src).is_empty(), "{src:?}");
+                }
+            }
+        }
+    }
+
     const GOOD_LAKE: &str = "import Lake\nopen Lake DSL\n\nrequire aeneas from git\n  \"https://github.com/AeneasVerif/aeneas\" @ \"0a8562fa5bf989a4ecfd7d89af51f6b70509142b\" / \"backends/lean\"\n\npackage «gate»\n";
 
     fn lean_files<'a>(extra: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {

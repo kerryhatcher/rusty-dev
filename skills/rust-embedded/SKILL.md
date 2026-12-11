@@ -42,6 +42,16 @@ No single triple covers the Cortex-M parts. The `eabihf` triples pass `f32`/`f64
 - **Synchronous loops**: On 8-bit AVR (few KB of RAM), use blocking `embedded-hal` traits and minimal ISRs—avoid async executors.
 - **Decouple slow peripherals**: Isolate slow I2C/SPI transfers (e.g., displays) from fast input polling using a one-frame mailbox or signal from `embassy-sync`.
 
+### Incremental firmware migration
+
+Start with a narrowly scoped, testable component. Preserve the existing ABI
+with a thin wrapper and check allocator behavior, panic handling, and the
+`no_std` feature graph on the real target. If device and host builds share
+business logic, keep platform I/O in adapters and verify both builds.
+
+[Google firmware case study](https://security.googleblog.com/2024/09/deploying-rust-in-existing-firmware.html) ·
+[Samsung SmartThings Rule Engine](https://developer.samsung.com/smartthings/blog/en/2021/10/21/accelerating-home-automation-at-smartthings-with-rule-engine)
+
 ## Toolchain, Flashing, and Diagnostics
 
 Pin the compiler channel and cross-compilation targets in `rust-toolchain.toml`:

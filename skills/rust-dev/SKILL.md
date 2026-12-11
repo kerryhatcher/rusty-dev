@@ -86,7 +86,7 @@ cargo test --doc --all-features --locked   # omit if package has no library targ
 - **Property & fuzz testing**: Use `proptest` for parsers, state machines, and boundary arithmetic (`NaN`, `±Infinity`, overflow). Use `cargo-fuzz` for binary formats, network frames, archives, and FFI.
 - **Mutation & coverage**: Use `cargo-mutants` (`cargo mutants --in-diff git.diff`) and `cargo-llvm-cov` (`cargo llvm-cov nextest`) to find weak assertions and untested error branches.
 - **`unsafe` verification**: Run `cargo +nightly miri test` in CI; use LLVM sanitizers (`ASAN`/`TSAN`/`UBSAN`) at C FFI boundaries and `Kani` for critical state machines.
-- **Verified core (optional)**: To prove that a small safe function meets its theorem for all inputs that satisfy the theorem's preconditions, for the build profile that was extracted (a proof says nothing about callers that break the preconditions or a release profile with different overflow behavior), extract it with Charon and Aeneas and prove it in Lean 4. Climb the ladder only as far as the risk needs: property tests and fuzzing, then Miri, then Kani, then Lean. Use the `extract`, `drift`, and `prove` recipes from `references/scaffolding-and-lints.md` (they are not in `just ci`), pin every tool in `versions.env`, and let a person review theorem statements and axioms. Use the `rust-formal-verification` skill for the workflow and guard rules. Read the full guide: [formal-verification.md](https://github.com/kerryhatcher/rusty-dev/blob/main/formal-verification.md).
+- **Verified core (optional)**: Match the verification effort to the risk. Consider property tests, fuzzing, Miri, and Kani before proving a small core with Charon, Aeneas, and Lean 4 or with Verus contracts in Rust. Use the `rust-formal-verification` skill for tool selection, pinned workflows, and review of specifications and assumptions. See the [formal verification guide](https://github.com/kerryhatcher/rusty-dev/blob/main/formal-verification.md).
 - **Regression-test-first**: For every bug fix, (1) write a failing regression test, (2) verify it fails before the fix, (3) implement the fix, (4) verify it passes, and include both in the same PR.
 - **Never panic on untrusted input**: Add negative tests for hostile, truncated, empty, and mistyped inputs asserting structured error return / non-zero exit code with no `"panicked at"` in output.
 - **Public API compatibility (libraries)**: Run `cargo semver-checks` against the merge base with `main` (and use `--release-type major` only when the PR title carries the Conventional Commits `!` marker).
@@ -116,12 +116,19 @@ For `deny.toml`, `supply-chain/config.toml`, `.github/dependabot.yml`, `SECURITY
 
 For CI workflow YAML, `pr-title.yml`, `release-plz` config, and release verification steps, read `references/ci-and-releases.md`.
 
+## Enterprise adoption and migration
+
+For a component migration, organization-wide Rust rollout, or customer
+assurance review, read [Enterprise adoption and assurance](references/enterprise-adoption.md).
+Use the project's existing supported targets and approval criteria when
+applying the guidance.
+
 ## Measure Maturity with `bessemer`
 
 `bessemer` checks a project against these standards. It reads files only: it does not run `cargo`, use the network, or use AI tokens. It reports a maturity level (L1 Baseline, L2 Hardened, L3 Enterprise) and gives a fix and a guide link for each gap.
 
 ```bash
-cargo install bessemer --locked   # Rust 1.85 or later
+cargo install bessemer --locked   # Rust 1.96 or later
 bessemer --target-level 2 --format json   # run from the repository root; exit code 1 if the gate fails
 bessemer --explain ci/actions-pinned      # what one rule checks, with its guide link
 ```
@@ -146,4 +153,4 @@ cargo install cargo-binstall --locked
 cargo binstall -y just cargo-nextest cargo-semver-checks cargo-audit cargo-msrv cargo-deny cargo-vet zizmor cargo-geiger
 ```
 
-Install `bessemer` with `cargo install bessemer --locked`. It has no prebuilt binaries yet.
+Build Bessemer from source with `cargo install bessemer --locked` using Rust 1.96 or later. Check the [release page](https://github.com/kerryhatcher/rusty-dev/releases) for prebuilt archives and installers for your platform.

@@ -149,6 +149,22 @@ updates:
 - Use `rustls` (`aws-lc-rs` or `ring`), `zeroize`/`secrecy` for key material, and `subtle` for constant-time token/digest comparisons.
 - If a contract requires FIPS 140-3, `rustls` with `aws-lc-rs` is not validated by default: enable the `fips` feature, select the AWS-LC FIPS provider explicitly, and check `ClientConfig::fips()`/`ServerConfig::fips()` at run time. Confirm the module version, certificate, and operating environment; see `enterprise-readiness.md` in the repo guides for FIPS, Common Criteria/EUCC, IEC 62443, and ISO/SAE 21434 references.
 
+At an FFI boundary, record who owns and frees buffers and handles, what may
+outlive the call, which threads can call back, and how the boundary handles
+unwinding. Validate foreign input before constructing Rust types or references.
+For an unsafe API, document caller obligations under `# Safety` and explain
+each block's local invariant with `SAFETY:`. Test alternate paths that can
+skip checks, such as cached responses and cancelled operations.
+
+When importing crate audits, check the exact version or version transition,
+accepted criteria, and source trust. Review newly enabled features and native
+build paths even when the version is unchanged. If an exception is necessary,
+record its owner and review date. For shipped artifacts, account for compiled
+or vendored code when triaging advisories.
+
+[ANSSI Secure Rust checklist](https://anssi-fr.github.io/rust-guide/checklist.html) ·
+[Firefox Rust dependency process](https://firefox-source-docs.mozilla.org/build/buildsystem/rust.html)
+
 ## `SECURITY.md` Essentials
 
 Include in repository root:

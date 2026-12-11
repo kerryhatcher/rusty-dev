@@ -39,7 +39,7 @@ pub fn blocking(threshold: Threshold, errors: u32, warnings: u32) -> u32 {
     match threshold {
         Threshold::Never => 0,
         Threshold::Error => errors,
-        Threshold::Warn => errors + warnings,
+        Threshold::Warn => errors.saturating_add(warnings),
     }
 }
 
@@ -114,5 +114,73 @@ mod tests {
         assert!(gate_passed(Threshold::Error, 0, 9));
         assert!(!gate_passed(Threshold::Warn, 0, 1));
         assert!(gate_passed(Threshold::Never, 5, 5));
+    }
+    mod properties {
+        use super::super::*;
+        use proptest::prelude::*;
+
+        fn threshold() -> impl Strategy<Value = Threshold> {
+            prop_oneof![
+                Just(Threshold::Error),
+                Just(Threshold::Warn),
+                Just(Threshold::Never)
+            ]
+        }
+
+        proptest! {
+            #[test]
+            fn blocking_never_exceeds_the_findings(t in threshold(), e in 0..=u32::MAX, w in 0..=u32::MAX) {
+                prop_assert!(u64::from(blocking(t, e, w)) <= u64::from(e) + u64::from(w));
+            }
+
+            #[test]
+            fn warn_counts_errors_and_warnings_without_overflow(e in 0..=u32::MAX, w in 0..=u32::MAX) {
+                let sum = u64::from(e) + u64::from(w);
+                prop_assert_eq!(u64::from(blocking(Threshold::Warn, e, w)), sum.min(u64::from(u32::MAX)));
+            }
+
+            #[test]
+            fn warn_passes_only_without_findings(e in 0..=u32::MAX, w in 0..=u32::MAX) {
+                prop_assert_eq!(gate_passed(Threshold::Warn, e, w), e == 0 && w == 0);
+            }
+
+            #[test]
+            fn error_passes_only_without_errors(e in 0..=u32::MAX, w in 0..=u32::MAX) {
+                prop_assert_eq!(gate_passed(Threshold::Error, e, w), e == 0);
+            }
+
+            #[test]
+            fn gate_passes_exactly_when_nothing_blocks(t in threshold(), e in 0..=u32::MAX, w in 0..=u32::MAX) {
+                prop_assert_eq!(gate_passed(t, e, w), blocking(t, e, w) == 0);
+            }
+
+            #[test]
+            fn never_always_passes(e in 0..=u32::MAX, w in 0..=u32::MAX) {
+                prop_assert!(gate_passed(Threshold::Never, e, w));
+            }
+
+            #[test]
+            fn more_findings_never_make_the_gate_pass(
+                t in threshold(), e in 0..=u32::MAX / 2, w in 0..=u32::MAX / 2, de in 0..=u32::MAX / 2, dw in 0..=u32::MAX / 2,
+            ) {
+                prop_assert!(blocking(t, e, w) <= blocking(t, e + de, w + dw));
+            }
+
+            #[test]
+            fn level_matches_the_full_tiers(l1: bool, l2: bool, l3: bool) {
+                let level = level_reached(l1, l2, l3);
+                prop_assert!(level <= 3);
+                prop_assert!(level < 1 || l1);
+                prop_assert!(level < 2 || (l1 && l2));
+                prop_assert!(level < 3 || (l1 && l2 && l3));
+                // Reaching a level is maximal: no higher level has all its tiers full.
+                prop_assert!(level == 3 || !(l1 && l2 && l3));
+            }
+
+            #[test]
+            fn a_tier_is_full_only_when_every_rule_passes(passed in 0u32.., total in 0u32..) {
+                prop_assert_eq!(tier_full(passed, total), passed == total);
+            }
+        }
     }
 }

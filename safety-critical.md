@@ -153,6 +153,29 @@ publisher's text.
 - The exact content of MISRA C:2025 Addendum 6 and its split between safe and
   `unsafe` Rust.
 
+## Evidence for a specific project
+
+For NASA work, confirm software classification, assurance responsibilities,
+and toolchain acceptance with the project before selecting verification methods.
+For an aviation supplier project, obtain the program's tooling and acceptance
+requirements before relying on a tool qualification claim. Record the exact
+release, target, and library scope covered by the evidence.
+
+[NASA software engineering and assurance requirements](https://www.nasa.gov/intelligent-systems-division/software-management-office/nasa-software-engineering-procedural-requirements-standards-and-related-resources/) ·
+[Enterprise Rust source review](enterprise-rust-sources.md)
+
+Record the sector standard, revision, and applicable requirements. For each
+toolchain claim, record the release, target, library scope, and conditions
+from its qualification or certification documentation. Maintain separate
+application evidence for requirements, hazards, verification, and residual
+risk. Use the research to identify validation questions for hosted and
+bare-metal systems. Verify requirements against the applicable publisher text.
+
+[Munch et al.](https://doi.org/10.1007/s11265-026-02011-x) ·
+[SAE JA1020_202603](https://doi.org/10.4271/JA1020_202603) ·
+[Ferrocene qualification scope](https://public-docs.ferrocene.dev/main/safety-manual/scope.html) ·
+[Ferrocene core library certification scope](https://public-docs.ferrocene.dev/main/certification/core/safety-plan/scope.html)
+
 ## Further reading
 
 - [MISRust: Mapping MISRA-C++ Coding Guidelines to the Rust Programming Language](https://arxiv.org/abs/2605.23490)

@@ -120,7 +120,7 @@ def gate.blocking
   := do
   match threshold with
   | gate.Threshold.Error => ok errors
-  | gate.Threshold.Warn => errors + warnings
+  | gate.Threshold.Warn => ok (core.num.U32.saturating_add errors warnings)
   | gate.Threshold.Never => ok 0#u32
 
 /-- [bessemer::gate::gate_passed]:

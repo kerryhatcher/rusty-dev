@@ -10,7 +10,7 @@ The workflow, `bessemer.toml` example, severity rules, and CI job for `bessemer`
 | L2 Hardened | Locked supply chain, pinned CI actions, MSRV job, `cargo-deny`, Dependabot cooldown |
 | L3 Enterprise | `cargo-vet`, Trusted Publishing, SBOM, provenance, `CODEOWNERS` |
 
-Install it with Cargo (Rust 1.85 or later), then check the version:
+Check the [release page](https://github.com/kerryhatcher/rusty-dev/releases) for prebuilt archives and installers. To build from source, use Rust 1.96 or later and check the installed version:
 
 ```bash
 cargo install bessemer --locked
