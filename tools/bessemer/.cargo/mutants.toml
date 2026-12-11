@@ -1,0 +1,9 @@
+# cargo-mutants configuration. Run `just mutants`.
+# Refer to https://mutants.rs/ and testing.md in rusty-dev.
+
+# Do not change the Lean proof files or the test code.
+exclude_globs = ["proofs/**", "tests/**"]
+# Do not mutate the `main` function in the binary. The CLI tests cover it.
+exclude_re = ["^fn main$"]
+# Give each mutant a time limit relative to the time of the unmutated tests.
+timeout_multiplier = 3.0
