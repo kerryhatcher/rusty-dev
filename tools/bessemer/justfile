@@ -1,5 +1,29 @@
+# Show the recipes by default. Use `just ci` to start all checks.
+default:
+    @just --list
+
+# Run every quality check. `just ci` does not run extract, drift or prove.
+ci: fmt lint doc test msrv
+
+fmt:
+    cargo fmt --check
+
+lint:
+    cargo clippy --all-targets --all-features --locked -- -D warnings
+
+doc:
+    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
+
+test:
+    cargo nextest run --all-features --locked
+    cargo test --doc --all-features --locked
+
+# Test on the minimum supported Rust version. Keep it equal to `rust-version` in Cargo.toml.
+msrv:
+    RUSTUP_TOOLCHAIN=1.96 cargo test --all-features --locked
+
 # Recipes for the verified core (src/gate.rs). Refer to ../../formal-verification.md.
-# Install the tools from versions.env first. `just ci` is not defined here.
+# Install the tools from versions.env first.
 
 # Extract src/gate.rs to Lean and update the generated files. Old generated files are removed.
 extract:

@@ -2,9 +2,9 @@
 name = "bessemer"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.96"
 description = "Check a Rust project against the rusty-dev best practices and report its maturity level"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/kerryhatcher/rusty-dev"
 readme = "README.md"
 keywords = ["rust", "best-practices", "ci", "sarif", "maturity"]
