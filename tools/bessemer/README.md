@@ -8,8 +8,8 @@
 <p align="center">
   <a href="https://github.com/kerryhatcher/rusty-dev/actions/workflows/bessemer.yml"><img src="https://github.com/kerryhatcher/rusty-dev/actions/workflows/bessemer.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://crates.io/crates/bessemer"><img src="https://img.shields.io/crates/v/bessemer.svg?color=F97316" alt="Version on crates.io"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-F97316.svg" alt="License: MIT"></a>
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.85%2B-F97316.svg" alt="Minimum supported Rust version: 1.85"></a>
+  <a href="#-license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-F97316.svg" alt="License: MIT OR Apache-2.0"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.96%2B-F97316.svg" alt="Minimum supported Rust version: 1.96"></a>
   <a href="https://sonarcloud.io/summary/overall?id=kerryhatcher_bessemer"><img src="https://sonarcloud.io/api/project_badges/measure?project=kerryhatcher_bessemer&metric=alert_status" alt="SonarCloud quality gate"></a>
 </p>
 
@@ -24,10 +24,10 @@ bessemer  tests/fixtures/good-l3  (type: library)
 Level reached: 3 of 3   Target: 3   Gate: PASSED
 
   L1 Baseline    ██████████  11/11  100%
-  L2 Hardened    ██████████  14/14  100%
-  L3 Enterprise  ██████████  10/10  100%
+  L2 Hardened    ██████████  15/15  100%
+  L3 Enterprise  ██████████  12/12  100%
 
-Summary: 35 passed, 0 failed (0 error, 0 warn, 0 info), 3 skipped, 0 exempt
+Summary: 38 passed, 0 failed (0 error, 0 warn, 0 info), 3 skipped, 0 exempt
 ```
 
 ```text
@@ -36,8 +36,8 @@ bessemer  tests/fixtures/bad-l0  (type: library)
 Level reached: 0 of 3   Target: 2   Gate: FAILED
 
   L1 Baseline    ░░░░░░░░░░  0/11  0%
-  L2 Hardened    ░░░░░░░░░░  0/10  0%
-  L3 Enterprise  ░░░░░░░░░░  0/10  0%
+  L2 Hardened    ░░░░░░░░░░  0/11  0%
+  L3 Enterprise  ░░░░░░░░░░  0/12  0%
 
 L1 Baseline
   ✗ error cargo/edition-2024
@@ -54,7 +54,7 @@ second shows one of its findings.</sub>
 ## ✨ Features
 
 - **📏 One honest number** — three maturity levels (Baseline, Hardened,
-  Enterprise) from 48 rules, with a score for each level.
+  Enterprise) from 66 rules, with a score for each level.
 - **🔌 Offline and repeatable** — reads files only. It never runs `cargo` or
   any other program, and it never uses the network. The same files give the
   same report.
@@ -69,7 +69,7 @@ second shows one of its findings.</sub>
 - **🛡️ Safe on hostile projects** — files have a size limit, symlinks are not
   followed, and devices and pipes are skipped.
 - **🖥️ Runs everywhere** — tested on Linux, macOS, and Windows, on stable Rust
-  and on the minimum supported version (1.85).
+  and on the minimum supported version (1.96).
 
 ## 🚀 Quick Start
 
@@ -132,7 +132,7 @@ cd rusty-dev/tools/bessemer
 cargo install --path . --locked
 ```
 
-You need Rust 1.85 or later.
+You need Rust 1.96 or later.
 
 </details>
 
@@ -248,19 +248,21 @@ The tool reaches level N when every rule of levels 1 to N passes.
 | L3 | Enterprise | Provable releases and clear ownership | `cargo-vet`, [Trusted Publishing, SBOM, and provenance](https://github.com/kerryhatcher/rusty-dev/blob/main/releases.md), [`CODEOWNERS`](https://github.com/kerryhatcher/rusty-dev/blob/main/governance.md) |
 
 <details>
-<summary>All 48 rules by area</summary>
+<summary>All 66 rules by area</summary>
 
 | Area | Rules | Checks |
 |------|-------|--------|
-| `cargo` | 8 | Edition, MSRV, metadata, lints, workspace lints, resolver, dual license |
+| `cargo` | 9 | Edition, MSRV, metadata, lints, documented `unsafe`, workspace lints, resolver, dual license |
 | `toolchain` | 2 | Pinned toolchain, committed lockfile |
 | `ci` | 10 | Pull request workflow, `--locked`, pinned actions, read-only permissions, merge queue, MSRV job, PR title check |
 | `supply-chain` | 5 | `deny.toml`, minimum publish age, Dependabot, audit in CI, `cargo-vet` |
 | `governance` | 4 | `SECURITY.md`, license files, `CODEOWNERS` |
 | `release` | 4 | release-plz, Trusted Publishing, provenance, SBOM |
-| `testing` | 2 | Tests exist, `cargo-nextest` |
+| `testing` | 5 | Tests, `cargo-nextest`, coverage, property tests, mutation testing |
 | `local-dev` | 3 | `justfile`, `.gitignore`, `AGENTS.md` |
 | `cli`, `gui`, `wasm`, `web-api`, `embedded` | 10 | Rules for one project type only |
+| `verification` | 9 | Only for a project with a Lean proof project (`lean-toolchain` and a lakefile): pinned toolchain and Aeneas commit, committed `lake-manifest.json`, no `sorry`, no undeclared `axiom`, checked release arithmetic, proof and drift jobs in CI, and `VERIFICATION.md`. The rules read files only. They show that a control is present, not that it works. |
+| `verus` | 5 | Only for a package with `[package.metadata.verus]` and `verify = true`: exact `vstd` version, a CI job that runs `cargo verus`, a checksum of the downloaded Verus release, `--no-cheating`, and a `VERIFICATION.md` that names Verus, Z3, and `vstd`. The rules read files only. A project can have both the Lean rules and the Verus rules. |
 
 Run `bessemer --list-rules` for the IDs and `bessemer --explain <id>` for one
 rule.
@@ -331,9 +333,19 @@ Report files never contain colour codes. The tool creates parent folders.
 ## 🚧 Limits
 
 - The tool checks the files in the folder that you give it. For a crate in a
-  subfolder of a larger repository, run it on the repository root. Otherwise,
-  repository-level files (CI, `SECURITY.md`, `LICENSE`) are reported as
-  missing.
+  subfolder of a git repository, it also looks in the repository root (the
+  nearest parent with a `.git` entry) for repository-level files: workflows,
+  `SECURITY.md`, `LICENSE`, `CODEOWNERS`, Dependabot config, `.gitignore`,
+  `deny.toml`, `supply-chain/config.toml`, and `release-plz.toml`. A copy in the
+  crate folder wins, even when it cannot be read: the read error is reported and
+  the repository copy is not used. Anchored `.gitignore` patterns count
+  relative to the `.gitignore` that holds them, so a root `/target` does not
+  cover a nested crate's `target` folder, but `target/` does. Paths in findings stay relative to the crate folder, for
+  example `../../deny.toml`. `Cargo.lock` is still read only from the crate
+  folder.
+- Inside a git repository, workflows load only from the repository root's
+  `.github/workflows`. A crate's own `.github/workflows` folder is ignored.
+  Outside a git repository, the crate folder is the root.
 - It cannot see GitHub settings, such as branch rules or private vulnerability
   reporting. These checks are not in the rule list.
 - Keyword checks, such as "a workflow mentions `sbom`", show that a control is
@@ -363,7 +375,9 @@ reports are important. Do not open a public issue. Follow
 
 ## 📄 License
 
-[MIT](LICENSE)
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option.
+
+Unless you state otherwise, any contribution that you submit for inclusion in this crate is under the same dual license, with no additional terms.
 
 ## 🙏 Acknowledgements
 
@@ -374,7 +388,7 @@ reports are important. Do not open a public issue. Follow
 - The crates that do the hard parts: [clap](https://crates.io/crates/clap),
   [serde](https://crates.io/crates/serde),
   [toml](https://crates.io/crates/toml),
-  [serde_yaml_ng](https://crates.io/crates/serde_yaml_ng),
+  [saphyr](https://github.com/saphyr-rs/saphyr),
   [owo-colors](https://crates.io/crates/owo-colors),
   [insta](https://crates.io/crates/insta), and
   [assert_cmd](https://crates.io/crates/assert_cmd).

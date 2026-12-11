@@ -1,15 +1,34 @@
 [package]
 name = "bessemer"
-version = "0.1.0"
+version = "0.1.2"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.96"
 description = "Check a Rust project against the rusty-dev best practices and report its maturity level"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/kerryhatcher/rusty-dev"
 readme = "README.md"
 keywords = ["rust", "best-practices", "ci", "sarif", "maturity"]
 categories = ["development-tools", "command-line-utilities"]
-exclude = ["rust-toolchain.toml"]
+exclude = ["rust-toolchain.toml", "proofs", "versions.env", "justfile", "VERIFICATION.md"]
+
+# The Lean proofs in proofs/ assume checked arithmetic (see VERIFICATION.md).
+[profile.release]
+overflow-checks = true
+
+# The profile that `dist` builds release binaries with. It inherits `overflow-checks = true`.
+[profile.dist]
+inherits = "release"
+lto = "thin"
+
+# `cargo binstall bessemer` downloads the archive that `dist` builds. The tag is `bessemer-v<version>`
+# and the archive is `bessemer-<target>.tar.xz` (`.zip` on Windows) with a folder of the same name.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/bessemer-v{ version }/{ name }-{ target }{ archive-suffix }"
+bin-dir = "{ name }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "txz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -25,14 +44,17 @@ undocumented_unsafe_blocks = "warn"
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
+ignore = { version = "0.4.25", default-features = false }
 owo-colors = "4.4.2"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
-serde_yaml_ng = "0.10.0"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.157"
+saphyr = { version = "0.4.1", default-features = false }
+saphyr-parser = "0.4.1"
 thiserror = "2.0.21"
 toml = "1.2.3"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
 insta = { version = "1.49.0", features = ["json"] }
+proptest = "1.12.0"
 tempfile = "3.27.0"

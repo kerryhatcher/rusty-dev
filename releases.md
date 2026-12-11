@@ -217,8 +217,18 @@ Configure **Trusted Publishing** before you automate releases. This procedure le
 12. If reviewers are necessary, add the reviewers to the environment.
 
 If a custom workflow uses `cargo publish` directly, use
-`rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9`.
+`rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9` (`# v1.0.6`).
 This action exchanges the OIDC JWT for a temporary `CARGO_REGISTRY_TOKEN`.
+Do not use this action in a workflow that runs `release-plz release`. The
+release-plz documentation says that release-plz makes the same crates.io API
+calls itself, and that you must not set `CARGO_REGISTRY_TOKEN` in that workflow.
+
+After Trusted Publishing works, you can enable **Trusted Publishing only** in
+the crate settings on crates.io. Then token-based publishing is disabled for
+the crate, and only Trusted Publishing can publish new versions. crates.io
+also blocks the `pull_request_target` and `workflow_run` triggers from Trusted
+Publishing ([crates.io development update, 2026-01-21](https://blog.rust-lang.org/2026/01/21/crates-io-development-update/)).
+Do not use these triggers in the release workflow.
 
 ## The release workflow (`.github/workflows/release.yml`)
 
@@ -236,7 +246,12 @@ jobs:
   # Open or update the release pull request after each merge to main.
   release-pr:
     name: release-pr
-    if: ${{ !startsWith(github.event.head_commit.message, 'chore(release):') }}
+    # release-plz titles its pull request `chore: release v<version>`, or
+    # `chore(<package>): release v<version>` for one package of a workspace, or
+    # `chore: release` for packages with different versions. A squash merge uses
+    # the title as the commit message. Match these titles, and change the
+    # condition if you set `pr_name` in `release-plz.toml`.
+    if: ${{ !(startsWith(github.event.head_commit.message, 'chore: release') || (startsWith(github.event.head_commit.message, 'chore(') && contains(github.event.head_commit.message, '): release v'))) }}
     # Update one release pull request at a time. The job checks for the latest commit.
     concurrency:
       group: release-plz-${{ github.ref }}
@@ -358,10 +373,10 @@ GitHub Actions no longer has `macos-14`.
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-22.04
+          - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             archive_ext: tar.gz
-          - runner: ubuntu-22.04-arm
+          - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             archive_ext: tar.gz
           - runner: macos-15
@@ -377,10 +392,26 @@ GitHub Actions no longer has `macos-14`.
 
 ### Target platforms and libraries
 
-- GNU binaries from `ubuntu-22.04` link to an earlier version of `glibc`
-  than binaries from `ubuntu-24.04`. This can make the binaries compatible
-  with earlier Linux distributions. For static Linux binaries without
-  `glibc`, use `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`.
+- GNU binaries need the `glibc` version of the machine that built them, or a
+  newer one. The `ubuntu-24.04` runners have `glibc` 2.39, so a binary built
+  there does not run on older distributions. GitHub deprecated the
+  `ubuntu-22.04` and `ubuntu-22.04-arm` runner images on 2026-09-17 and
+  retires them on 2027-04-17
+  ([actions/runner-images#14254](https://github.com/actions/runner-images/issues/14254)),
+  so do not use them to get an older `glibc`. Use one of these instead:
+  - Set the `glibc` floor with
+    [`cargo-zigbuild`](https://github.com/rust-cross/cargo-zigbuild/), for
+    example `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28`.
+    A test build with `.2.28` needed no symbol newer than `GLIBC_2.28` and
+    ran on Debian 10 (`glibc` 2.28). To keep the dependency record that the
+    next section requires, run `cargo auditable zigbuild` instead. A test
+    build with that command embedded the record, and `rust-audit-info` read it.
+  - Build in a pinned container image of the oldest distribution you support.
+    A test build in `rust:1-bullseye` (`glibc` 2.31) needed no symbol newer
+    than `GLIBC_2.30`. Pin the image by digest.
+  - For static Linux binaries without `glibc`, use
+    `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`. A test
+    `cargo zigbuild` musl build had no dynamic dependencies.
 - Rust moved Intel macOS (`x86_64-apple-darwin`) to Tier 2 in Rust 1.90.
   The Rust project builds standard library files for this target. The
   project no longer does automated tests on Intel macOS. If you build for
@@ -420,6 +451,8 @@ mv -- ./*.cdx.json dist/
 `cargo cyclonedx` writes each SBOM next to its crate manifest. For a workspace,
 copy the SBOMs for the release binaries from the member directories to `dist/`.
 For a workspace with more than one crate, you can also generate an SPDX 2.3 JSON SBOM.
+`cargo-sbom` has not had a release since 0.10.0 (2025-06-17). For SPDX, you can
+also use `syft`, and check its output against the CISA 2026 elements below.
 
 ```bash
 cargo sbom --output-format spdx_json_2_3 > dist/my-crate-sbom.spdx.json
@@ -444,9 +477,16 @@ check the files in their download directory.
 ### Meeting CISA's 2026 Minimum Elements for an SBOM
 
 Use **CISA's July 2026 Minimum Elements for a Software Bill of Materials**
-for the SBOM. Include component hashes, licenses, and information about the
-SBOM tool. Give the transitive dependencies and the conditions under which
-the tool generated the SBOM.
+for the SBOM ([2026 Minimum Elements, 2026-07-29](https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom)).
+The 2026 version adds these elements: SBOM Author Signature, SBOM Data Format
+Name and Version, SBOM Generation Context, SBOM Tool Name and Version, SBOM
+Version, Component Hash Value, Component Hash Algorithm, and Component License.
+Component Identifiers has a major update: give at least one machine-readable
+identifier, such as a Package-URL (PURL) or CPE. To check an SBOM, confirm that
+each component has a hash and algorithm, a license identifier (SPDX), and a
+PURL, and that the SBOM names its tool, its tool version, and its generation
+context (for example "build"). Give the transitive dependencies.
+Check a tool's output against the list: do not assume that a tool meets it.
 
 Generate the SBOM from the dependency tree that the release builds use
 with `--locked`. Record the target triple in the release notes. Record the
@@ -457,7 +497,11 @@ GitHub release.
 
 Use `actions/attest@v4` to attest each release archive and SBOM. The attestation
 links the file to the repository, commit SHA, and release workflow.
-`actions/attest-build-provenance@v4` uses `actions/attest` internally.
+`actions/attest-build-provenance@v4` is now a wrapper around `actions/attest`,
+so use `actions/attest` and pin it by full commit SHA. GitHub states that
+artifact attestations by themselves give SLSA v1.0 Build Level 2. A reusable
+workflow that isolates the build from the calling workflow can reach Build
+Level 3 ([GitHub documentation](https://docs.github.com/en/actions/concepts/security/artifact-attestations)).
 
 ```yaml
       - name: Attest release artifacts

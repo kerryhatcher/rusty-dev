@@ -39,10 +39,12 @@ failure when the project does not meet the requested level. See the
 | Path | What you'll find |
 | --- | --- |
 | [index.md](index.md) | Entry point and full contents of the guides |
+| [enterprise-rust-sources.md](enterprise-rust-sources.md) | Enterprise case studies, coding standards, and public-sector references |
 | [skills/](skills/) | General and application-specific agent skills |
 | [tools/bessemer/](tools/bessemer/) | Rust project checker, rules, fixtures, and tests |
 | [web/](web/) | Astro and Starlight documentation website |
 | [docs/](docs/) | Design and implementation notes |
+| [docs/research/](docs/research/) | Rust research, licensed papers, and proposed guide changes |
 
 ## 🤖 Use the agent skills
 
@@ -53,9 +55,19 @@ npx skills add kerryhatcher/rusty-dev
 npx skills add kerryhatcher/rusty-dev --skill rust-dev --skill rust-embedded
 ```
 
+List the skills without installing them, or install one without prompts for one agent
+in your user directory:
+
+```bash
+npx skills add kerryhatcher/rusty-dev --list
+npx skills add kerryhatcher/rusty-dev --skill rust-dev -a claude-code -g -y
+```
+
 The repository includes skills for general Rust projects, CLI and TUI apps,
-desktop GUIs, WebAssembly UIs, web APIs, and embedded firmware. Each skill's
-`SKILL.md` describes its scope and usage.
+desktop GUIs, WebAssembly UIs, web APIs, embedded firmware, and optional formal
+verification. The CLI and TUI
+skill covers `dist` (formerly `cargo-dist`). Each skill's `SKILL.md` describes
+its scope and usage.
 
 ## 🛠️ Develop locally
 
@@ -86,4 +98,5 @@ security issues through the process in [SECURITY.md](SECURITY.md).
 
 ## 📄 License
 
-This repository is available under the [MIT license](LICENSE).
+The project is available under the [MIT license](LICENSE). Third-party papers
+carry the licenses listed in the [research index](docs/research/README.md).

@@ -1,0 +1,56 @@
+name: verus
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "examples/verus-binary-search/**"
+      - ".github/workflows/verus.yml"
+  pull_request:
+    paths:
+      - "examples/verus-binary-search/**"
+      - ".github/workflows/verus.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions: {}
+
+defaults:
+  run:
+    working-directory: examples/verus-binary-search
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Verus release and Rust toolchain
+        run: |
+          set -euo pipefail
+          . ./versions.env
+          rustup toolchain install "${VERUS_RUST}" --profile minimal
+          rustup default "${VERUS_RUST}"
+          curl -fsSL -o verus.zip "https://github.com/verus-lang/verus/releases/download/${VERUS_TAG}/${VERUS_ASSET}"
+          echo "${VERUS_SHA256}  verus.zip" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/verus"
+          unzip -q verus.zip -d "${RUNNER_TEMP}/verus"
+          rm verus.zip
+          echo "${RUNNER_TEMP}/verus/verus-x86-linux" >> "${GITHUB_PATH}"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: examples/verus-binary-search
+      - name: Prove the contract
+        run: cargo verus verify --locked
+      - name: Prove it again and reject trusted assumptions
+        run: cargo verus focus --locked -- --no-cheating
+      - name: Wrong code must fail
+        run: ./negative/check.sh
+      - name: Ordinary tests on the same source
+        run: cargo test --locked

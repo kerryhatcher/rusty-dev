@@ -12,12 +12,18 @@ add `GOVERNANCE.md`. Include this information.
 - Give the requirements for reviewers and maintainers. Give the procedure
   for a maintainer to move to emeritus status.
 - Select a decision procedure, for example consensus, a maintainer vote,
-  or a decision by the project lead. Record architecture decisions in
-  `docs/adr/`.
+  or a decision by the project lead. Record architecture decisions as ADRs in the
+  project wiki, or in `docs/adr/`. Refer to [Design documents](design-docs.md).
 - Set expert review requirements in `CODEOWNERS`. Include workflows, dependency
   policy, security policy, cryptography, authentication, and `unsafe` or FFI modules.
   Examples of paths are `.github/workflows/`, `deny.toml`, `supply-chain/`,
-  and `SECURITY.md`.
+  and `SECURITY.md`. For a verified core, add the theorem statements
+  (`proofs/**/Spec.lean` and `statements.lock`), the external model files
+  (`FunsExternal.lean` and `TypesExternal.lean`), `versions.env`, and
+  `VERIFICATION.md`.
+- AI tools can write proofs, because the Lean kernel checks them. A person must
+  review each theorem statement, each precondition, and each `axiom`. Do not
+  accept an AI-only review of a specification.
 - Name the release and security roles. Use team accounts and role email
   addresses. Record an emergency access procedure with a time limit and a
   log of each use.
@@ -127,8 +133,11 @@ For protected branches, enable these options.
 - **Require linear history**
 - **Block force pushes**
 
-Set the minimum number of independent approvals to one. Make the `test`,
-`lint & doc`, `semver`, `msrv`, `security`, `vet`, and `pr-title` checks mandatory.
+Set the minimum number of independent approvals to one. Make the
+`ci-success`, `semver`, and `pr-title` checks mandatory. `ci-success` is the
+aggregate job in the [CI workflow](ci-cd.md#the-ci-workflow). It needs
+`test`, `lint`, `msrv`, `security`, and `vet`, so you do not list the matrix
+job names such as `test (ubuntu-latest)` and `msrv (1.96)` in the ruleset.
 Refer to [Release automation](releases.md#enforcing-the-convention) for `pr-title`.
 
 Enable **Require branches to be up to date**. If you use a GitHub merge queue,

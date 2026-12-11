@@ -15,10 +15,15 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 ## Contents
 
 - [Enterprise readiness guide](enterprise-readiness.md) — Project controls, owners, and records for adopters
+- [Enterprise Rust sources](enterprise-rust-sources.md) — Public coding guidance, adoption evidence, and procurement references
 - [Secure development lifecycle](secure-development.md) — Threat models, secure defaults, Rust safety checks, and SSDF
 - [Project configuration](scaffolding.md) — Cargo metadata, Rust edition, toolchain, and lints
 - [Code quality checks](code-quality.md) — Format, lint, documentation, and API compatibility checks
 - [Testing strategy](testing.md) — Test types, test tools, and tests for `unsafe` code
+- [Rust performance](performance.md) — Measure CPU, memory, contention, and I/O
+- [Observability](observability.md) — OpenTelemetry instrumentation and export validation
+- [Rust migrations](rust-migrations.md) — Compare legacy and Rust implementations and plan rollout
+- [Formal verification](formal-verification.md) — Optional proofs for a small safe core with Charon, Aeneas, and Lean 4
 - [Supply chain security](supply-chain.md) — Dependency checks with `cargo-deny`, `cargo-vet`, and `cargo-audit`
 - [Security scanning](security-scanning.md) — Scans for secrets, vulnerabilities, workflow errors, and `unsafe` code
 - [Sandboxing and confinement](sandboxing.md) — Landlock, seccomp, systemd hardening, SELinux, AppArmor, and sandboxes on other operating systems
@@ -31,6 +36,7 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 - [Rust tools and utilities](tools.md) — Categorized directory of Rust CLI tools, VCS, editors, web servers, and toolchain utilities
 - [Security policy](security-policy.md) — Private vulnerability reports, response times, and RustSec advisories
 - [Project governance](governance.md) — Roles, licenses, repository rules, and the code of conduct
+- [Design documents](design-docs.md) — PRDs, RFCs, and ADRs in the wiki, templates, requirement syntax, and agent instructions
 
 ### Application guides
 
@@ -39,6 +45,7 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 - [Web UI (WebAssembly) applications](web-ui-wasm.md) — WASM frameworks, bundle optimization, Content Security Policy, and browser tests
 - [Web API services](web-api.md) — HTTP frameworks, middleware limits, RFC 9457 errors, SQLx offline builds, and containers
 - [Embedded applications](embedded.md) — `no_std` HALs, ESP32 and AVR targets, Embassy and RTIC, memory safety, and firmware testing
+- [Safety-critical Rust](safety-critical.md) — Rust coding guidelines (MISRA C:2025 Addendum 6, MISRust), qualified toolchains, and verification tools
 
 ## Checker tool
 
@@ -75,6 +82,7 @@ npx skills add kerryhatcher/rusty-dev --skill rust-dev --skill rust-embedded
 | [`rust-web-ui-wasm`](skills/rust-web-ui-wasm/SKILL.md) | Web UI / WebAssembly applications (Leptos, Dioxus, Yew, `wasm-bindgen`, CSP) |
 | [`rust-web-api`](skills/rust-web-api/SKILL.md) | Web API services (`axum`, `tower-http`, `sqlx`, RFC 9457, `cargo-chef` containers) |
 | [`rust-embedded`](skills/rust-embedded/SKILL.md) | Embedded firmware (`embedded-hal`, `esp-hal`, `avr-hal`, Embassy, RTIC, `probe-rs`, `defmt`) |
+| [`rust-formal-verification`](skills/rust-formal-verification/SKILL.md) | Optional proofs of a small safe core with Charon, Aeneas, and Lean 4 or Verus, plus the assurance ladder and guard rules for AI agents |
 
 ## Minimum release requirements
 

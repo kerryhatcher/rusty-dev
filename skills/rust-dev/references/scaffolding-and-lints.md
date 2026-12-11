@@ -18,8 +18,16 @@ exclude = ["docs/", "assets/", ".github/", "justfile"]
 
 [lints.rust]
 unsafe_code = "forbid"
-# Enable unused_crate_dependencies = "warn" only on single-target crates;
-# for split lib+bin packages use cargo-machete to avoid false positives under -D warnings.
+
+# Optional, only when rust-version >= "1.100": Cargo's own unused-dependency
+# lint. It warns by default; set "deny" to fail CI. Never set the rustc lint
+# unused_crate_dependencies (false positives on lib+bin and on dev-dependencies
+# used only by tests). It does not check [dev-dependencies]: use
+# `cargo machete --with-metadata` for those. In a workspace, put this lint in
+# [workspace.lints.cargo] in the root Cargo.toml; a member that inherits its
+# lint table cannot also set [lints.cargo].
+# [lints.cargo]
+# unused_dependencies = "deny"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -46,11 +54,24 @@ undocumented_unsafe_blocks = "warn"
 let pct = used.clamp(0.0, 100.0) as u8;
 ```
 
+## Shared API review
+
+Use upstream Rust formatting with the project's pinned formatter. For public
+APIs, use an enum for ambiguous boolean options and a structured error for
+failure that callers can recover from. Document panic conditions and common
+usage. Before exposing a dependency type, check its impact on supported
+versions and downstream compatibility. Follow host-project conventions when
+working in an SDK, Chromium, or the Linux kernel.
+
+[Rust Style Guide](https://doc.rust-lang.org/style-guide/) ·
+[Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html) ·
+[Microsoft Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/)
+
 ## `rust-toolchain.toml`
 
 ```toml
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 ```
 
@@ -131,8 +152,36 @@ vet:
 geiger:
     -cargo geiger
 
-# Run full check suite; stops on first failure.
+# Run full check suite; stops on first failure. `msrv` runs `cargo msrv verify`, which
+# installs old toolchains and is slow on the first run; CI has its own msrv job, so drop
+# `msrv` from this list if you want a fast local run.
 ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
+```
+
+Verified core only (see `formal-verification.md`). `ci` does not run these. Add them
+to the `justfile` and run `drift` and `prove` after `ci`:
+
+```just
+# Extract the verified crate to Lean (the crate name `gate` is an example).
+# Use -p to select the verified crate in a workspace.
+extract:
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
+    rm -rf target/lean-fresh
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    # Remove old generated files, but keep the handwritten model files.
+    find proofs/Gate/Code -type f ! -name FunsExternal.lean ! -name TypesExternal.lean -delete
+    cp -r target/lean-fresh/Gate/Code/. proofs/Gate/Code/
+
+# Extract again into a fresh directory and compare it with the committed files.
+drift:
+    rm -rf target/lean-fresh
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    diff -r -x FunsExternal.lean -x TypesExternal.lean target/lean-fresh/Gate/Code proofs/Gate/Code
+
+# Build the proofs; a warning or a sorry fails the build.
+prove:
+    cd proofs && lake build --wfail
 ```
 
 ## `AGENTS.md` and `CLAUDE.md`
@@ -143,6 +192,10 @@ Put coding-agent instructions in `AGENTS.md` (and `@AGENTS.md` in `CLAUDE.md` if
 - Never `unwrap` or `expect` on external/untrusted input.
 - Respect Edition 2024 and the declared MSRV; bump MSRV in its own PR.
 - Use `#[expect(..., reason = "...")]` for lint exceptions; never bare `#[allow]`.
+  This includes `#[expect(unsafe_code, reason = "...")]` for a reviewed `unsafe`
+  module under `unsafe_code = "deny"`; a bare `#[allow(unsafe_code)]` fails
+  `clippy::allow_attributes` under `-D warnings`, and `#[expect]` cannot
+  override `unsafe_code = "forbid"` (error E0453).
 - Write a failing regression test before fixing a bug; include both in the same PR.
 - Use Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `refactor:`, `test:`, and `!` for breaking changes).
 - Never manually edit `version` in `Cargo.toml` or `CHANGELOG.md` when using `release-plz`.

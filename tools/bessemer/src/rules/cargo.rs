@@ -25,6 +25,12 @@ pub fn rules() -> Vec<FnRule> {
             forbid_unsafe,
         ),
         FnRule::new(
+            "cargo/document-unsafe",
+            Tier::L2,
+            "scaffolding.md",
+            document_unsafe,
+        ),
+        FnRule::new(
             "cargo/clippy-lints",
             Tier::L1,
             "scaffolding.md",
@@ -61,6 +67,60 @@ fn pkg_str<'a>(m: &'a Table, root: Option<&'a Table>, key: &str) -> Option<&'a s
     pkg_value(m, root, key)?.as_str()
 }
 
+/// Check package values while attributing missing inherited keys to the workspace root.
+fn each_package_value(
+    p: &Project,
+    keys: &[&str],
+    check: impl Fn(&Table, Option<&Table>, &[&str]) -> Option<(String, String)>,
+) -> Outcome {
+    let root = p.manifest.as_ref();
+    let mut missing_workspace = Vec::new();
+    let mut problems = Vec::new();
+    let mut fixes = Vec::new();
+    let mut seen = 0;
+    for (path, m) in p.all_manifests() {
+        if !m.contains_key("package") {
+            continue;
+        }
+        seen += 1;
+        let missing: Vec<&str> = keys
+            .iter()
+            .copied()
+            .filter(|key| {
+                get(m, &["package", key, "workspace"]) == Some(&Value::Boolean(true))
+                    && pkg_value(m, root, key).is_none()
+            })
+            .collect();
+        for key in &missing {
+            if !missing_workspace.contains(key) {
+                missing_workspace.push(*key);
+            }
+        }
+        if let Some((detail, fix)) = check(m, root, &missing) {
+            problems.push(format!("{}: {detail}", slash(&path)));
+            fixes.push(format!("{}: {fix}", slash(&path)));
+        }
+    }
+    if seen == 0 {
+        return Outcome::Skipped("no package manifest found".to_string());
+    }
+    if missing_workspace.is_empty() && problems.is_empty() {
+        return Outcome::Pass;
+    }
+    let member_problems = !problems.is_empty();
+    for key in missing_workspace {
+        problems.push(format!("Cargo.toml: {key} is inherited from the workspace, but [workspace.package].{key} is not set"));
+        fixes.push(format!(
+            "Set [workspace.package].{key} in the root Cargo.toml."
+        ));
+    }
+    if member_problems {
+        Outcome::fail(problems.join("; "), fixes.join(" "))
+    } else {
+        Outcome::fail_at(problems.join("; "), fixes.join(" "), "Cargo.toml", None)
+    }
+}
+
 /// Lint table `[lints.<group>]`, with workspace inheritance.
 fn lint_table<'a>(m: &'a Table, root: Option<&'a Table>, group: &str) -> Option<&'a Table> {
     let inherits = get(m, &["lints", "workspace"]) == Some(&Value::Boolean(true));
@@ -72,45 +132,58 @@ fn lint_table<'a>(m: &'a Table, root: Option<&'a Table>, group: &str) -> Option<
 }
 
 fn edition_2024(p: &Project) -> Outcome {
-    each_package(
-        p,
-        "Set `edition = \"2024\"` in [package].",
-        |m, root| match pkg_str(m, root, "edition") {
-            Some("2024") => Ok(()),
-            Some(other) => Err(format!("edition is {other}")),
-            None => Err("edition is not set".to_string()),
-        },
-    )
+    each_package_value(p, &["edition"], |m, root, missing| {
+        match pkg_str(m, root, "edition") {
+            Some("2024") => None,
+            Some(other) => Some((
+                format!("edition is {other}"),
+                "Set `edition = \"2024\"` in [package].".to_string(),
+            )),
+            None if missing.contains(&"edition") => None,
+            None => Some((
+                "edition is not set".to_string(),
+                "Set `edition = \"2024\"` in [package].".to_string(),
+            )),
+        }
+    })
 }
 
 fn rust_version(p: &Project) -> Outcome {
-    each_package(
-        p,
-        "Set `rust-version` in [package] to your MSRV.",
-        |m, root| {
-            pkg_value(m, root, "rust-version")
-                .map(|_| ())
-                .ok_or_else(|| "rust-version is not set".to_string())
-        },
-    )
+    each_package_value(p, &["rust-version"], |m, root, missing| {
+        if pkg_value(m, root, "rust-version").is_none() && !missing.contains(&"rust-version") {
+            Some((
+                "rust-version is not set".to_string(),
+                "Set `rust-version` in [package] to your MSRV.".to_string(),
+            ))
+        } else {
+            None
+        }
+    })
 }
 
 fn metadata(p: &Project) -> Outcome {
-    each_package(
-        p,
-        "Set `description`, `license`, and `repository` in [package].",
-        |m, root| {
-            let missing: Vec<&str> = ["description", "license", "repository"]
-                .into_iter()
-                .filter(|k| pkg_value(m, root, k).is_none())
-                .collect();
-            if missing.is_empty() {
-                Ok(())
-            } else {
-                Err(format!("missing {}", missing.join(", ")))
-            }
-        },
-    )
+    let keys = ["description", "license", "repository"];
+    each_package_value(p, &keys, |m, root, inherited_missing| {
+        let missing: Vec<&str> = keys
+            .into_iter()
+            .filter(|k| !inherited_missing.contains(k) && pkg_value(m, root, k).is_none())
+            .collect();
+        if missing.is_empty() {
+            None
+        } else {
+            Some((
+                format!("missing {}", missing.join(", ")),
+                format!(
+                    "Set {} in [package].",
+                    missing
+                        .iter()
+                        .map(|key| format!("`{key}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ))
+        }
+    })
 }
 
 /// True when the SPDX expression offers exactly the alternatives MIT and Apache-2.0, in any order.
@@ -133,15 +206,20 @@ fn is_mit_or_apache(expr: &str) -> bool {
 }
 
 fn license_dual(p: &Project) -> Outcome {
-    each_package(
-        p,
-        "Set `license = \"MIT OR Apache-2.0\"`.",
-        |m, root| match pkg_str(m, root, "license") {
-            Some(l) if is_mit_or_apache(l) => Ok(()),
-            Some(other) => Err(format!("license is {other}")),
-            None => Err("license is not set".to_string()),
-        },
-    )
+    each_package_value(p, &["license"], |m, root, missing| {
+        match pkg_str(m, root, "license") {
+            Some(l) if is_mit_or_apache(l) => None,
+            Some(other) => Some((
+                format!("license is {other}"),
+                "Set `license = \"MIT OR Apache-2.0\"`.".to_string(),
+            )),
+            None if missing.contains(&"license") => None,
+            None => Some((
+                "license is not set".to_string(),
+                "Set `license = \"MIT OR Apache-2.0\"`.".to_string(),
+            )),
+        }
+    })
 }
 
 fn forbid_unsafe(p: &Project) -> Outcome {
@@ -150,9 +228,7 @@ fn forbid_unsafe(p: &Project) -> Outcome {
         "Add `[lints.rust] unsafe_code = \"forbid\"`.",
         |m, root| match lint_table(m, root, "rust").and_then(|t| t.get("unsafe_code")) {
             Some(v) => {
-                let level = v
-                    .as_str()
-                    .or_else(|| v.get("level").and_then(Value::as_str));
+                let level = lint_level(v);
                 if matches!(level, Some("forbid" | "deny")) {
                     Ok(())
                 } else {
@@ -164,16 +240,97 @@ fn forbid_unsafe(p: &Project) -> Outcome {
     )
 }
 
+/// When `unsafe_code = "deny"` allows `unsafe` in a reviewed module, every `unsafe` block needs a
+/// `// SAFETY:` comment. Clippy checks this with `undocumented_unsafe_blocks`.
+fn document_unsafe(p: &Project) -> Outcome {
+    each_package(
+        p,
+        "Set `undocumented_unsafe_blocks = \"deny\"` in `[lints.clippy]`, or use `unsafe_code = \"forbid\"`.",
+        |m, root| {
+            let denies_unsafe = lint_table(m, root, "rust")
+                .and_then(|t| t.get("unsafe_code"))
+                .and_then(lint_level)
+                == Some("deny");
+            if !denies_unsafe {
+                return Ok(());
+            }
+            let clippy = lint_table(m, root, "clippy");
+            let on = |name: &str| {
+                clippy
+                    .and_then(|t| t.get(name))
+                    .and_then(lint_level)
+                    .is_some_and(|l| matches!(l, "warn" | "deny" | "forbid"))
+            };
+            if on("undocumented_unsafe_blocks") || on("restriction") {
+                Ok(())
+            } else {
+                Err("unsafe_code is \"deny\", but clippy::undocumented_unsafe_blocks is not enabled".to_string())
+            }
+        },
+    )
+}
+
 /// The level of a lint entry, in string form (`"warn"`) or table form (`{ level = "warn" }`).
 fn lint_level(v: &Value) -> Option<&str> {
     v.as_str()
         .or_else(|| v.get("level").and_then(Value::as_str))
 }
 
+/// Clippy lint groups that can be configured in `[lints.clippy]`.
+const CLIPPY_GROUPS: &[&str] = &[
+    "all",
+    "cargo",
+    "complexity",
+    "correctness",
+    "default",
+    "nursery",
+    "pedantic",
+    "perf",
+    "restriction",
+    "style",
+    "suspicious",
+];
+
+/// Cargo uses priority zero when a lint entry does not set one.
+fn lint_priority(v: &Value) -> Option<i64> {
+    match v.as_table().and_then(|table| table.get("priority")) {
+        Some(priority) => priority.as_integer(),
+        None if v.is_str() || v.as_table().is_some() => Some(0),
+        None => None,
+    }
+}
+
+/// Describes the first lint group that shares a priority with an individual lint at a different level.
+fn priority_conflict(table: &Table) -> Option<String> {
+    let individual: Vec<(&str, &str, i64)> = table
+        .iter()
+        .filter(|(name, _)| name.as_str() != "warnings" && !CLIPPY_GROUPS.contains(&name.as_str()))
+        .filter_map(|(name, value)| {
+            Some((name.as_str(), lint_level(value)?, lint_priority(value)?))
+        })
+        .collect();
+    for group in CLIPPY_GROUPS {
+        let Some(value) = table.get(*group) else {
+            continue;
+        };
+        let (Some(level), Some(priority)) = (lint_level(value), lint_priority(value)) else {
+            continue;
+        };
+        if let Some((name, _, _)) = individual.iter().find(|(_, lint_level, lint_priority)| {
+            *lint_priority == priority && *lint_level != level
+        }) {
+            return Some(format!(
+                "clippy lint group {group} priority {priority} conflicts with individual lint {name} at a different level"
+            ));
+        }
+    }
+    None
+}
+
 fn clippy_lints(p: &Project) -> Outcome {
     each_package(
         p,
-        "Add `all` and `pedantic` to [lints.clippy] with level `warn` and priority -1.",
+        "Enable `all` and `pedantic` in [lints.clippy]; for a priority conflict, set the group below individual lints (for example, priority -1 when they use priority 0).",
         |m, root| {
             let t = lint_table(m, root, "clippy");
             let off: Vec<&str> = ["all", "pedantic"]
@@ -184,13 +341,19 @@ fn clippy_lints(p: &Project) -> Outcome {
                         .is_some_and(|l| matches!(l, "warn" | "deny" | "forbid"))
                 })
                 .collect();
-            if off.is_empty() {
-                Ok(())
-            } else {
-                Err(format!(
+            if !off.is_empty() {
+                return Err(format!(
                     "clippy lint group missing or allowed: {}",
                     off.join(", ")
-                ))
+                ));
+            }
+            // The workspace table is checked on its own: a root package with its
+            // own `[lints]` does not inherit it, but Clippy still lints it.
+            let workspace =
+                root.and_then(|r| get(r, &["workspace", "lints", "clippy"])?.as_table());
+            match t.into_iter().chain(workspace).find_map(priority_conflict) {
+                Some(conflict) => Err(conflict),
+                None => Ok(()),
             }
         },
     )
@@ -256,6 +419,28 @@ mod tests {
     const PKG: &str = "[package]\nname = \"x\"\nversion = \"0.1.0\"\n";
 
     #[test]
+    fn member_scan_ignores_siblings_for_type_and_cargo_rules() {
+        let (d, _) = project(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"cli\", \"web\"]\n[workspace.package]\nedition = \"2024\"\nrust-version = \"1.85\"\n",
+            ),
+            (
+                "cli/Cargo.toml",
+                "[package]\nname = \"cli\"\nedition = \"2024\"\nrust-version = \"1.85\"\n[dependencies]\nclap = \"4\"\n",
+            ),
+            (
+                "web/Cargo.toml",
+                "[package]\nname = \"web\"\nedition.workspace = true\nrust-version.workspace = true\n[dependencies]\naxum = \"0.8\"\n",
+            ),
+        ]);
+        let p = Project::load(&d.path().join("cli"), None).unwrap();
+        assert_eq!(p.project_type, crate::rule::ProjectType::CliTui);
+        assert!(passes(&edition_2024(&p)));
+        assert!(passes(&rust_version(&p)));
+    }
+
+    #[test]
     fn edition_passes_and_fails() {
         let (_d, p) = project(&[("Cargo.toml", "[package]\nname=\"x\"\nedition = \"2024\"\n")]);
         assert!(passes(&edition_2024(&p)));
@@ -278,6 +463,125 @@ mod tests {
             ),
         ]);
         assert!(passes(&edition_2024(&p)));
+    }
+
+    #[test]
+    fn missing_inherited_keys_point_to_root_for_every_package_rule() {
+        let (_d, p) = project(&[
+            ("Cargo.toml", "[workspace]\nmembers=[\"a\",\"b\"]\n"),
+            (
+                "a/Cargo.toml",
+                "[package]\nname=\"a\"\nedition.workspace=true\nrust-version.workspace=true\ndescription.workspace=true\nlicense.workspace=true\nrepository.workspace=true\n",
+            ),
+            (
+                "b/Cargo.toml",
+                "[package]\nname=\"b\"\nedition.workspace=true\nrust-version.workspace=true\ndescription.workspace=true\nlicense.workspace=true\nrepository.workspace=true\n",
+            ),
+        ]);
+        for (outcome, keys) in [
+            (edition_2024(&p), vec!["edition"]),
+            (rust_version(&p), vec!["rust-version"]),
+            (metadata(&p), vec!["description", "license", "repository"]),
+            (license_dual(&p), vec!["license"]),
+        ] {
+            let Outcome::Fail {
+                message, fix, path, ..
+            } = outcome
+            else {
+                panic!("expected failure")
+            };
+            assert_eq!(path.as_deref(), Some(std::path::Path::new("Cargo.toml")));
+            assert!(
+                !message.contains("a/Cargo.toml") && !message.contains("b/Cargo.toml"),
+                "{message}"
+            );
+            for key in keys {
+                let field = format!("[workspace.package].{key}");
+                assert_eq!(message.matches(&field).count(), 1, "{message}");
+                assert!(fix.contains(&field), "{fix}");
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_inherited_and_member_missing_keys_are_both_reported() {
+        let (_d, p) = project(&[
+            ("Cargo.toml", "[workspace]\nmembers=[\"a\"]\n"),
+            (
+                "a/Cargo.toml",
+                "[package]\nname=\"a\"\ndescription.workspace=true\nlicense=\"MIT\"\n",
+            ),
+        ]);
+        let Outcome::Fail {
+            message, fix, path, ..
+        } = metadata(&p)
+        else {
+            panic!("expected failure")
+        };
+        assert_eq!(path, None);
+        assert!(
+            message.contains("a/Cargo.toml: missing repository"),
+            "{message}"
+        );
+        assert!(
+            message.contains("Cargo.toml: description is inherited"),
+            "{message}"
+        );
+        assert!(
+            fix.contains("a/Cargo.toml: Set `repository` in [package].")
+                && fix.contains("[workspace.package].description")
+                && !fix.contains("`description`")
+                && !fix.contains("`license`"),
+            "{fix}"
+        );
+    }
+
+    #[test]
+    fn workspace_package_inherits_rust_version_and_metadata() {
+        let (_d, p) = project(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers=[\"a\"]\n[workspace.package]\nrust-version=\"1.85\"\ndescription=\"d\"\nlicense=\"MIT OR Apache-2.0\"\nrepository=\"r\"\n",
+            ),
+            (
+                "a/Cargo.toml",
+                "[package]\nname=\"a\"\nrust-version.workspace=true\ndescription.workspace=true\nlicense.workspace=true\nrepository.workspace=true\n",
+            ),
+        ]);
+        assert!(passes(&rust_version(&p)));
+        assert!(passes(&metadata(&p)));
+        assert!(passes(&license_dual(&p)));
+    }
+
+    #[test]
+    fn clippy_lints_inherit_workspace_table_or_report_missing() {
+        for (root_lints, expected_pass) in [
+            (
+                "[workspace.lints.clippy]\nall=\"warn\"\npedantic=\"warn\"\n",
+                true,
+            ),
+            ("[workspace.lints.rust]\nunsafe_code=\"forbid\"\n", false),
+        ] {
+            let root = format!("[workspace]\nmembers=[\"a\"]\n{root_lints}");
+            let (_d, p) = project(&[
+                ("Cargo.toml", &root),
+                (
+                    "a/Cargo.toml",
+                    "[package]\nname=\"a\"\n[lints]\nworkspace=true\n",
+                ),
+            ]);
+            let outcome = clippy_lints(&p);
+            assert_eq!(passes(&outcome), expected_pass);
+            if !expected_pass {
+                let (message, _) = failure(&outcome);
+                assert!(
+                    message.contains("a/Cargo.toml")
+                        && message.contains("all")
+                        && message.contains("pedantic"),
+                    "{message}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -347,6 +651,47 @@ mod tests {
         assert!(!passes(&forbid_unsafe(&p)));
         let (_d, p) = project(&[("Cargo.toml", PKG)]);
         assert!(!passes(&forbid_unsafe(&p)));
+    }
+
+    #[test]
+    fn document_unsafe_rule() {
+        let case = |lints: &str| {
+            let (_d, p) = project(&[("Cargo.toml", &format!("{PKG}{lints}"))]);
+            document_unsafe(&p)
+        };
+        // forbid or unset: nothing to check
+        assert!(passes(&case("[lints.rust]\nunsafe_code=\"forbid\"\n")));
+        assert!(passes(&case("")));
+        // deny without the clippy lint fails
+        let out = case("[lints.rust]\nunsafe_code=\"deny\"\n");
+        assert!(failure(&out).0.contains("undocumented_unsafe_blocks"));
+        // deny with the lint at warn, deny, table form, or through restriction passes
+        for clippy in [
+            "undocumented_unsafe_blocks=\"warn\"",
+            "undocumented_unsafe_blocks=\"deny\"",
+            "undocumented_unsafe_blocks={ level=\"deny\" }",
+            "restriction={ level=\"warn\", priority=-1 }",
+        ] {
+            let lints = format!("[lints.rust]\nunsafe_code=\"deny\"\n[lints.clippy]\n{clippy}\n");
+            assert!(passes(&case(&lints)), "{clippy}");
+        }
+        // the lint set to allow does not count
+        let lints = "[lints.rust]\nunsafe_code=\"deny\"\n[lints.clippy]\nundocumented_unsafe_blocks=\"allow\"\n";
+        assert!(!passes(&case(lints)));
+    }
+
+    #[test]
+    fn document_unsafe_via_workspace_lints() {
+        let member = (
+            "a/Cargo.toml",
+            "[package]\nname=\"a\"\n[lints]\nworkspace = true\n",
+        );
+        let bad = "[workspace]\nmembers=[\"a\"]\n[workspace.lints.rust]\nunsafe_code=\"deny\"\n";
+        let (_d, p) = project(&[("Cargo.toml", bad), member]);
+        assert!(!passes(&document_unsafe(&p)));
+        let good = format!("{bad}[workspace.lints.clippy]\nundocumented_unsafe_blocks=\"deny\"\n");
+        let (_d, p) = project(&[("Cargo.toml", &good), member]);
+        assert!(passes(&document_unsafe(&p)));
     }
 
     #[test]
@@ -422,12 +767,116 @@ mod tests {
         let (msg, _) = failure(&clippy_lints(&p));
         assert!(msg.contains("all") && msg.contains("pedantic"), "{msg}");
         let ok = format!(
-            "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = \"warn\"\n"
+            "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = {{ level = \"warn\", priority = -1 }}\n"
         );
         let (_d, p) = project(&[("Cargo.toml", &ok)]);
         assert!(passes(&clippy_lints(&p)));
-        let deny = format!("{PKG}[lints.clippy]\nall = \"deny\"\npedantic = \"forbid\"\n");
+        let deny = format!(
+            "{PKG}[lints.clippy]\nall = {{ level = \"deny\", priority = -1 }}\npedantic = {{ level = \"forbid\", priority = -1 }}\n"
+        );
         let (_d, p) = project(&[("Cargo.toml", &deny)]);
+        assert!(passes(&clippy_lints(&p)));
+    }
+
+    #[test]
+    fn clippy_lint_groups_reject_conflicting_priority_ties() {
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\nall = \"warn\"\npedantic = {{ level = \"warn\", priority = -1 }}\nmodule_name_repetitions = \"allow\"\n"
+            ),
+        )]);
+        let (msg, fix) = failure(&clippy_lints(&p));
+        assert!(msg.contains("all") && msg.contains("priority 0"), "{msg}");
+        assert!(fix.contains("priority -1"), "{fix}");
+
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = {{ level = \"warn\", priority = -1 }}\nmodule_name_repetitions = {{ level = \"allow\", priority = -2 }}\n"
+            ),
+        )]);
+        assert!(passes(&clippy_lints(&p)));
+
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = {{ level = \"warn\", priority = -1 }}\nmodule_name_repetitions = {{ level = \"allow\", priority = -1 }}\ntoo_many_lines = \"allow\"\n"
+            ),
+        )]);
+        let msg = failure(&clippy_lints(&p)).0;
+        assert!(
+            msg.contains("module_name_repetitions") && msg.contains("priority -1"),
+            "{msg}"
+        );
+
+        for entries in [
+            "all = \"warn\"\npedantic = \"warn\"\n",
+            "all = \"warn\"\npedantic = \"warn\"\nmodule_name_repetitions = \"warn\"\n",
+            "all = \"warn\"\npedantic = \"warn\"\nwarnings = \"deny\"\n",
+        ] {
+            let (_d, p) = project(&[("Cargo.toml", &format!("{PKG}[lints.clippy]\n{entries}"))]);
+            assert!(passes(&clippy_lints(&p)), "{entries}");
+        }
+
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -3 }}\npedantic = {{ level = \"warn\", priority = -3 }}\nnursery = {{ level = \"warn\", priority = -2 }}\nmodule_name_repetitions = \"allow\"\n"
+            ),
+        )]);
+        assert!(passes(&clippy_lints(&p)));
+    }
+
+    #[test]
+    fn clippy_lint_groups_cover_default_and_optional_groups() {
+        let base = "all = { level = \"warn\", priority = -1 }\npedantic = { level = \"warn\", priority = -1 }\n";
+        // `default` is a Clippy group, so it ties with an individual lint.
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\n{base}default = \"warn\"\nneedless_return = \"allow\"\n"
+            ),
+        )]);
+        assert!(failure(&clippy_lints(&p)).0.contains("default"));
+        // Groups are never compared with each other.
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = \"warn\"\ndefault = \"allow\"\n"
+            ),
+        )]);
+        assert!(passes(&clippy_lints(&p)));
+        // An optional group at the same priority as an individual lint conflicts.
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}[lints.clippy]\nall = {{ level = \"warn\", priority = -3 }}\npedantic = {{ level = \"warn\", priority = -3 }}\nnursery = {{ level = \"warn\", priority = -2 }}\nmodule_name_repetitions = {{ level = \"allow\", priority = -2 }}\n"
+            ),
+        )]);
+        assert!(failure(&clippy_lints(&p)).0.contains("nursery"));
+    }
+
+    #[test]
+    fn clippy_workspace_table_conflicts_with_root_package_own_lints() {
+        let ok_pkg = "[lints.clippy]\nall = { level = \"warn\", priority = -1 }\npedantic = { level = \"warn\", priority = -1 }\n";
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}{ok_pkg}[workspace]\n[workspace.lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = \"warn\"\nmodule_name_repetitions = \"allow\"\n"
+            ),
+        )]);
+        let msg = failure(&clippy_lints(&p)).0;
+        assert!(
+            msg.contains("pedantic") && msg.contains("priority 0"),
+            "{msg}"
+        );
+        let (_d, p) = project(&[(
+            "Cargo.toml",
+            &format!(
+                "{PKG}{ok_pkg}[workspace]\n[workspace.lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\npedantic = {{ level = \"warn\", priority = -1 }}\nmodule_name_repetitions = \"allow\"\n"
+            ),
+        )]);
         assert!(passes(&clippy_lints(&p)));
     }
 

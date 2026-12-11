@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use toml::Value;
 
-use super::{any_file, check, get};
+use super::{any_file, check, get, repo_any_file};
 use crate::project::Project;
 use crate::rule::{FnRule, Outcome, ProjectType, Tier};
 
@@ -101,7 +101,9 @@ fn dist(p: &Project) -> Outcome {
     if in_manifest {
         return Outcome::Pass;
     }
-    any_file(
+    // `dist` reads its configuration at the repository root, so a crate in a subdirectory
+    // keeps `dist-workspace.toml` there.
+    repo_any_file(
         p,
         &["dist-workspace.toml", "dist.toml"],
         "cargo-dist is not set up",

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use serde_yaml_ng::Value;
+use saphyr::{ScalarOwned, YamlOwned as Value};
 
 use crate::project::{Project, Workflow};
 use crate::rule::{FnRule, Outcome, ProjectType, Tier};
@@ -42,14 +42,11 @@ pub fn rules() -> Vec<FnRule> {
 
 const SKIP_NO_WORKFLOWS: &str = "no workflow files";
 
-/// Names of the triggers in the `on:` key. YAML 1.1 parsers can read `on` as `true`.
-fn triggers(w: &Workflow) -> Vec<String> {
-    let Value::Mapping(map) = &w.doc else {
-        return Vec::new();
-    };
-    let on = map.get("on").or_else(|| map.get(Value::Bool(true)));
+/// Names of the triggers in the `on:` key.
+pub(super) fn triggers(w: &Workflow) -> Vec<String> {
+    let on = w.doc.as_mapping_get("on");
     match on {
-        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Value(ScalarOwned::String(s))) => vec![s.clone()],
         Some(Value::Sequence(seq)) => seq
             .iter()
             .filter_map(|v| v.as_str().map(str::to_string))
@@ -70,11 +67,11 @@ fn has_trigger(p: &Project, name: &str) -> bool {
 
 /// All steps of all jobs.
 fn steps(w: &Workflow) -> Vec<&Value> {
-    let Some(jobs) = w.doc.get("jobs").and_then(Value::as_mapping) else {
+    let Some(jobs) = w.doc.as_mapping_get("jobs").and_then(Value::as_mapping) else {
         return Vec::new();
     };
     jobs.values()
-        .filter_map(|j| j.get("steps").and_then(Value::as_sequence))
+        .filter_map(|j| j.as_mapping_get("steps").and_then(Value::as_sequence))
         .flatten()
         .collect()
 }
@@ -114,10 +111,14 @@ fn workflow_exists(p: &Project) -> Outcome {
     if has_trigger(p, "pull_request") {
         Outcome::Pass
     } else {
+        let dir = p.workflow_dir();
         Outcome::fail_at(
             "No workflow runs on pull_request",
-            "Add .github/workflows/ci.yml that runs on `pull_request`.",
-            ".github/workflows",
+            format!(
+                "Add {}/ci.yml that runs on `pull_request`.",
+                super::slash(&dir)
+            ),
+            dir,
             None,
         )
     }
@@ -170,6 +171,164 @@ fn segments(line: &str) -> Vec<String> {
 /// Cargo global options that take a separate value (`--color always`, `-Z flag`).
 const OPTIONS_WITH_VALUE: [&str; 4] = ["--color", "--config", "-Z", "-C"];
 
+/// Split a script into simple commands, each as its words with quotes removed.
+///
+/// Commands end at an unquoted `;`, `|`, `&`, or newline. An unquoted `#` that starts a
+/// word begins a comment. A backslash before a newline joins the lines. Text inside
+/// quotes stays in one word, so `echo "a; cargo test"` is one `echo` command.
+pub(super) fn shell_commands(script: &str) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut in_word = false;
+    let mut quote: Option<char> = None;
+    let mut chars = script.chars().peekable();
+    let end_word = |words: &mut Vec<String>, word: &mut String, in_word: &mut bool| {
+        if *in_word {
+            words.push(std::mem::take(word));
+            *in_word = false;
+        }
+    };
+    while let Some(ch) = chars.next() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            } else if ch == '\\'
+                && q == '"'
+                && chars.peek().is_some_and(|c| matches!(c, '"' | '\\'))
+            {
+                word.extend(chars.next());
+            } else {
+                word.push(ch);
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => {
+                quote = Some(ch);
+                in_word = true;
+            }
+            '\\' => match chars.next() {
+                Some('\n') | None => {}
+                Some(next) => {
+                    word.push(next);
+                    in_word = true;
+                }
+            },
+            '#' if !in_word => {
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        break;
+                    }
+                }
+                end_word(&mut words, &mut word, &mut in_word);
+                if !words.is_empty() {
+                    out.push(std::mem::take(&mut words));
+                }
+            }
+            ';' | '|' | '&' | '\n' => {
+                end_word(&mut words, &mut word, &mut in_word);
+                if ch == '\n'
+                    && let Some(delimiter) = heredoc_delimiter(&words)
+                {
+                    skip_heredoc_body(&mut chars, &delimiter);
+                }
+                if !words.is_empty() {
+                    out.push(std::mem::take(&mut words));
+                }
+            }
+            c if c.is_whitespace() => end_word(&mut words, &mut word, &mut in_word),
+            c => {
+                word.push(c);
+                in_word = true;
+            }
+        }
+    }
+    end_word(&mut words, &mut word, &mut in_word);
+    if !words.is_empty() {
+        out.push(words);
+    }
+    out
+}
+
+/// The delimiter of a here-document that a command opens (`cat <<'EOF'`, `cat <<-EOF`).
+fn heredoc_delimiter(words: &[String]) -> Option<String> {
+    let mut iter = words.iter();
+    while let Some(w) = iter.next() {
+        let Some(rest) = w.strip_prefix("<<") else {
+            continue;
+        };
+        if rest.starts_with('<') {
+            continue;
+        }
+        let rest = rest.strip_prefix('-').unwrap_or(rest);
+        let delimiter = if rest.is_empty() {
+            iter.next()?.as_str()
+        } else {
+            rest
+        };
+        return Some(delimiter.to_string());
+    }
+    None
+}
+
+/// Discard here-document body lines up to and including the closing delimiter line.
+fn skip_heredoc_body(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, delimiter: &str) {
+    let mut line = String::new();
+    for c in chars.by_ref() {
+        if c == '\n' {
+            if line.trim() == delimiter {
+                return;
+            }
+            line.clear();
+        } else {
+            line.push(c);
+        }
+    }
+}
+
+/// Words that may start a command after a shell control construct.
+const CONTROL_WORDS: [&str; 8] = ["if", "then", "else", "elif", "do", "while", "until", "!"];
+
+/// The cargo subcommand that a simple command runs, such as `llvm-cov` for
+/// `RUSTFLAGS=x cargo +nightly llvm-cov nextest`. Leading `@` and `-` are just modifiers.
+pub(super) fn cargo_subcommand(words: &[String]) -> Option<&str> {
+    let mut tokens = words.iter().map(String::as_str);
+    let first = tokens
+        .by_ref()
+        .map(|t| t.trim_start_matches(['@', '-']))
+        .find(|t| !t.is_empty() && !is_env_assignment(t) && !CONTROL_WORDS.contains(t))?;
+    if first != "cargo" {
+        return None;
+    }
+    while let Some(t) = tokens.next() {
+        if t.starts_with('+') {
+            continue;
+        }
+        if t.starts_with('-') {
+            if OPTIONS_WITH_VALUE.contains(&t) {
+                tokens.next();
+            }
+            continue;
+        }
+        return Some(t);
+    }
+    None
+}
+
+fn is_env_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+/// True when a script runs `cargo <subcommand>` as an actual command.
+pub(super) fn runs_cargo(script: &str, subcommand: &str) -> bool {
+    shell_commands(script)
+        .iter()
+        .any(|words| cargo_subcommand(words) == Some(subcommand))
+}
+
 /// True when the command is a cargo build command without `--locked` or `--frozen`.
 fn needs_locked(cmd: &str) -> bool {
     let mut tokens = cmd.split_whitespace().skip_while(|t| t.contains('='));
@@ -202,7 +361,7 @@ fn locked_flag(p: &Project) -> Outcome {
     let mut offenders = Vec::new();
     for w in &p.workflows {
         for step in steps(w) {
-            let Some(script) = step.get("run").and_then(Value::as_str) else {
+            let Some(script) = step.as_mapping_get("run").and_then(Value::as_str) else {
                 continue;
             };
             for cmd in join_continuations(script)
@@ -243,12 +402,12 @@ fn actions_pinned(p: &Project) -> Outcome {
     for w in &p.workflows {
         let mut uses: Vec<&str> = steps(w)
             .iter()
-            .filter_map(|s| s.get("uses").and_then(Value::as_str))
+            .filter_map(|s| s.as_mapping_get("uses").and_then(Value::as_str))
             .collect();
-        if let Some(jobs) = w.doc.get("jobs").and_then(Value::as_mapping) {
+        if let Some(jobs) = w.doc.as_mapping_get("jobs").and_then(Value::as_mapping) {
             uses.extend(
                 jobs.values()
-                    .filter_map(|j| j.get("uses").and_then(Value::as_str)),
+                    .filter_map(|j| j.as_mapping_get("uses").and_then(Value::as_str)),
             );
         }
         for u in uses.into_iter().filter(|u| !is_pinned(u)) {
@@ -272,9 +431,9 @@ fn permissions_read(p: &Project) -> Outcome {
     }
     let mut offenders = Vec::new();
     for w in &p.workflows {
-        let what = match w.doc.get("permissions") {
+        let what = match w.doc.as_mapping_get("permissions") {
             None => Some("no top-level permissions".to_string()),
-            Some(Value::String(s)) if s == "write-all" => {
+            Some(Value::Value(ScalarOwned::String(s))) if s == "write-all" => {
                 Some("permissions: write-all".to_string())
             }
             Some(Value::Mapping(m)) if m.values().any(|v| v.as_str() == Some("write")) => {
@@ -304,14 +463,20 @@ fn persist_credentials(p: &Project) -> Outcome {
     let mut offenders = Vec::new();
     for w in &p.workflows {
         for step in steps(w) {
-            let uses = step.get("uses").and_then(Value::as_str).unwrap_or("");
+            let uses = step
+                .as_mapping_get("uses")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if !uses.starts_with("actions/checkout@") {
                 continue;
             }
             // The checkout action reads the input as a string, so `"false"` also works.
-            let ok = match step.get("with").and_then(|x| x.get("persist-credentials")) {
-                Some(Value::Bool(b)) => !b,
-                Some(Value::String(s)) => s.eq_ignore_ascii_case("false"),
+            let ok = match step
+                .as_mapping_get("with")
+                .and_then(|x| x.as_mapping_get("persist-credentials"))
+            {
+                Some(Value::Value(ScalarOwned::Boolean(b))) => !b,
+                Some(Value::Value(ScalarOwned::String(s))) => s.eq_ignore_ascii_case("false"),
                 _ => false,
             };
             if !ok {
@@ -335,16 +500,23 @@ fn text_has(p: &Project, needles: &[&str]) -> bool {
     needles.iter().any(|n| text.contains(n))
 }
 
-fn keyword_rule(ok: bool, message: &str, fix: &str) -> Outcome {
+fn keyword_rule(p: &Project, ok: bool, message: &str, fix: &str) -> Outcome {
     if ok {
         Outcome::Pass
     } else {
-        Outcome::fail_at(message, fix, ".github/workflows", None)
+        let dir = p.workflow_dir();
+        Outcome::fail_at(
+            message,
+            format!("{fix} See {}.", super::slash(&dir)),
+            dir,
+            None,
+        )
     }
 }
 
 fn merge_group(p: &Project) -> Outcome {
     keyword_rule(
+        p,
         has_trigger(p, "merge_group"),
         "No workflow has the merge_group trigger",
         "Add `merge_group:` to the `on:` key of the CI workflow.",
@@ -353,6 +525,7 @@ fn merge_group(p: &Project) -> Outcome {
 
 fn scheduled(p: &Project) -> Outcome {
     keyword_rule(
+        p,
         has_trigger(p, "schedule"),
         "No workflow has a schedule trigger",
         "Add a weekly `schedule:` trigger with a cron value.",
@@ -361,6 +534,7 @@ fn scheduled(p: &Project) -> Outcome {
 
 fn msrv_job(p: &Project) -> Outcome {
     keyword_rule(
+        p,
         text_has(p, &["msrv"]),
         "No CI job checks the MSRV",
         "Add an `msrv` job that runs tests on the `rust-version` toolchain.",
@@ -369,6 +543,7 @@ fn msrv_job(p: &Project) -> Outcome {
 
 fn semver_checks(p: &Project) -> Outcome {
     keyword_rule(
+        p,
         text_has(p, &["semver-checks"]),
         "No CI job runs cargo-semver-checks",
         "Add a job that runs `cargo semver-checks`.",
@@ -381,6 +556,7 @@ fn pr_title(p: &Project) -> Outcome {
         .iter()
         .any(|w| w.path.to_string_lossy().contains("pr-title"));
     keyword_rule(
+        p,
         by_name || text_has(p, &["pr-title", "action-semantic-pull-request"]),
         "No workflow checks the pull request title",
         "Add a pr-title workflow that enforces Conventional Commits.",
@@ -389,6 +565,49 @@ fn pr_title(p: &Project) -> Outcome {
 
 #[cfg(test)]
 mod tests {
+    fn words(script: &str) -> Vec<Vec<String>> {
+        shell_commands(script)
+    }
+
+    #[test]
+    fn shell_commands_split_only_at_unquoted_separators() {
+        assert_eq!(
+            words("echo \"a; cargo test\" && cargo build | tee x\n# note\nls # tail"),
+            vec![
+                vec!["echo", "a; cargo test"],
+                vec!["cargo", "build"],
+                vec!["tee", "x"],
+                vec!["ls"],
+            ]
+        );
+        assert_eq!(
+            words("cargo \\\n  llvm-cov nextest"),
+            vec![vec!["cargo", "llvm-cov", "nextest"]]
+        );
+        assert_eq!(words("echo 'it'\"s\" # c"), vec![vec!["echo", "its"]]);
+    }
+
+    #[test]
+    fn cargo_subcommand_skips_env_toolchain_and_options() {
+        let sub = |s: &str| {
+            let cmds = words(s);
+            cmds.first()
+                .and_then(|w| cargo_subcommand(w))
+                .map(str::to_string)
+        };
+        assert_eq!(sub("cargo test").as_deref(), Some("test"));
+        assert_eq!(
+            sub("RUSTFLAGS=-Dwarnings cargo +nightly --color always mutants -j 2").as_deref(),
+            Some("mutants")
+        );
+        assert_eq!(sub("@cargo llvm-cov nextest").as_deref(), Some("llvm-cov"));
+        assert_eq!(sub("-cargo geiger").as_deref(), Some("geiger"));
+        assert_eq!(sub("echo cargo test"), None);
+        assert_eq!(sub("just cargo-test"), None);
+        assert!(runs_cargo("echo hi\ncargo mutants", "mutants"));
+        assert!(!runs_cargo("echo cargo mutants", "mutants"));
+    }
+
     use super::*;
     use crate::testutil::{failure, passes, project};
 
@@ -405,6 +624,37 @@ mod tests {
     }
 
     #[test]
+    fn nested_workflow_findings_point_to_repository_directory() {
+        let (d, _) = project(&[
+            (
+                "crates/demo/Cargo.toml",
+                "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+            ),
+            (".github/workflows/ci.yml", "on: push\njobs: {}\n"),
+        ]);
+        let p = Project::load(&d.path().join("crates/demo"), None).unwrap();
+        for outcome in [
+            workflow_exists(&p),
+            merge_group(&p),
+            scheduled(&p),
+            msrv_job(&p),
+            semver_checks(&p),
+            pr_title(&p),
+        ] {
+            match outcome {
+                Outcome::Fail { path, fix, .. } => {
+                    assert_eq!(
+                        path.unwrap(),
+                        std::path::PathBuf::from("../../.github/workflows")
+                    );
+                    assert!(fix.contains("../../.github/workflows"), "{fix}");
+                }
+                other => panic!("expected failure: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn workflow_exists_rule() {
         let (_d, p) = proj("on:\n  pull_request:\njobs: {}\n");
         assert!(passes(&workflow_exists(&p)));
@@ -412,6 +662,21 @@ mod tests {
         assert!(passes(&workflow_exists(&p)));
         let (_d, p) = proj("on: push\njobs: {}\n");
         assert!(!passes(&workflow_exists(&p)));
+    }
+
+    #[test]
+    fn workflow_triggers_accept_github_actions_forms() {
+        for body in [
+            "on: pull_request\njobs: {}\n",
+            "'on': [push, pull_request, merge_group]\njobs: {}\n",
+            "on:\n  pull_request:\n    branches: [main]\n  merge_group:\n  schedule:\n    - cron: '0 0 * * *'\njobs: {}\n",
+        ] {
+            let (_d, p) = proj(body);
+            assert!(passes(&workflow_exists(&p)), "{body}");
+        }
+        let (_d, p) = proj("on: [pull_request, merge_group, schedule]\njobs: {}\n");
+        assert!(passes(&merge_group(&p)));
+        assert!(passes(&scheduled(&p)));
     }
 
     #[test]
@@ -578,6 +843,34 @@ mod tests {
             let (_d, p) = proj(&wf(ok));
             assert!(passes(&locked_flag(&p)), "{ok}");
         }
+    }
+
+    #[test]
+    fn heredoc_body_is_not_a_command() {
+        let script = "cat <<'HELP'\ncargo llvm-cov\ncargo mutants\nHELP\ncargo nextest run\n";
+        assert!(!runs_cargo(script, "llvm-cov"));
+        assert!(!runs_cargo(script, "mutants"));
+        assert!(runs_cargo(script, "nextest"));
+        let dash = "cat <<-EOF > f\n\tcargo mutants\n\tEOF\ncargo mutants\n";
+        assert!(runs_cargo(dash, "mutants"));
+        assert!(!runs_cargo("cat <<EOF\ncargo mutants\nEOF\n", "mutants"));
+    }
+
+    #[test]
+    fn commands_after_control_keywords_run() {
+        assert!(runs_cargo(
+            "if true; then cargo llvm-cov nextest; fi",
+            "llvm-cov"
+        ));
+        assert!(runs_cargo("for x in a; do cargo mutants; done", "mutants"));
+        assert!(runs_cargo(
+            "if cargo mutants --list; then echo ok; fi",
+            "mutants"
+        ));
+        assert!(!runs_cargo(
+            "if true; then echo cargo mutants; fi",
+            "mutants"
+        ));
     }
 
     #[test]

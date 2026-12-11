@@ -1,0 +1,112 @@
+name: verify
+
+# The verified core of Bessemer: extraction drift and Lean proofs.
+# These jobs run only when the verified code, the proofs, or the pins change.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/bessemer/src/gate.rs"
+      - "tools/bessemer/Cargo.toml"
+      - "tools/bessemer/Cargo.lock"
+      - "tools/bessemer/versions.env"
+      - "tools/bessemer/proofs/**"
+      - ".github/workflows/verify.yml"
+  pull_request:
+    paths:
+      - "tools/bessemer/src/gate.rs"
+      - "tools/bessemer/Cargo.toml"
+      - "tools/bessemer/Cargo.lock"
+      - "tools/bessemer/versions.env"
+      - "tools/bessemer/proofs/**"
+      - ".github/workflows/verify.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions: {}
+
+defaults:
+  run:
+    working-directory: tools/bessemer
+
+jobs:
+  drift:
+    name: drift
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned tools
+        run: |
+          set -euo pipefail
+          . ./versions.env
+          curl -fsSL -o aeneas.tar.gz "https://github.com/AeneasVerif/aeneas/releases/download/${AENEAS_TAG}/aeneas-linux-x86_64.tar.gz"
+          echo "${AENEAS_SHA256}  aeneas.tar.gz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/aeneas" && tar -xzf aeneas.tar.gz -C "${RUNNER_TEMP}/aeneas"
+          rm aeneas.tar.gz
+          echo "${RUNNER_TEMP}/aeneas" >> "${GITHUB_PATH}"
+          rustup toolchain install "${RUST_NIGHTLY}" --profile minimal -c rustc-dev -c llvm-tools -c rust-src
+      - name: Release profile matches the extraction
+        run: |
+          set -euo pipefail
+          . ./versions.env
+          # The unit graph lists the effective profile of each root unit.
+          # The extraction below uses the dev profile, which checks overflow.
+          check() {  # $1 = cargo profile flag, $2 = expected overflow_checks
+            cargo "+${RUST_NIGHTLY}" build ${1:+"$1"} --lib --locked --unit-graph -Z unstable-options > "${RUNNER_TEMP}/graph.json"
+            python3 -I - "$2" "${RUNNER_TEMP}/graph.json" <<'PY'
+          import json, sys
+          want = sys.argv[1] == "true"
+          graph = json.load(open(sys.argv[2]))
+          roots = [graph["units"][i] for i in graph["roots"]]
+          if not roots:
+              sys.exit("no root unit found")
+          for unit in roots:
+              got = unit["profile"]["overflow_checks"]
+              if got != want:
+                  sys.exit(f"{unit['target']['name']}: overflow_checks is {got}, expected {want}")
+          PY
+          }
+          check "" true
+          check "--release" true
+      - name: Extract and compare
+        run: |
+          set -euo pipefail
+          charon cargo --preset=aeneas --start-from crate::gate --dest-file="${RUNNER_TEMP}/gate.llbc" -- --lib
+          aeneas -backend lean "${RUNNER_TEMP}/gate.llbc" -dest "${RUNNER_TEMP}/out" -subdir /Gate/Code -split-files -namespace Gate
+          # The two External files are handwritten models, so they are not compared.
+          diff -r -x FunsExternal.lean -x TypesExternal.lean "${RUNNER_TEMP}/out/Gate/Code" proofs/Gate/Code
+
+  proof:
+    name: proof
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: tools/bessemer/proofs
+          build-args: --wfail
+          test: false
+          lint: false
+      - name: Theorem statements match the lock
+        working-directory: tools/bessemer/proofs
+        run: ./check-statements.sh
+      - name: Axiom allow-list
+        working-directory: tools/bessemer/proofs
+        run: |
+          set -euo pipefail
+          lake env lean Check.lean | tee axioms.txt
+          test -s axioms.txt
+          if grep -E "depends on axioms" axioms.txt | sed -E 's/.*axioms: \[(.*)\]/\1/' | tr ',' '\n' | sed 's/^ *//' | grep -vxE 'propext|Classical.choice|Quot.sound'; then
+            echo "A theorem uses an axiom that is not on the allow-list" >&2
+            exit 1
+          fi

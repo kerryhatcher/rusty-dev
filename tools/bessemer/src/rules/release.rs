@@ -26,8 +26,8 @@ fn lower(p: &Project) -> String {
 
 fn release_plz(p: &Project) -> Outcome {
     check(
-        p.exists("release-plz.toml")
-            || p.exists(".release-plz.toml")
+        p.repo_exists("release-plz.toml")
+            || p.repo_exists(".release-plz.toml")
             || lower(p).contains("release-plz"),
         "release-plz is not set up",
         "Add release-plz.toml and a release-plz workflow.",
@@ -36,10 +36,10 @@ fn release_plz(p: &Project) -> Outcome {
 
 /// Visit every value in a YAML document.
 fn walk_yaml<'a>(
-    v: &'a serde_yaml_ng::Value,
-    f: &mut impl FnMut(Option<&'a str>, &'a serde_yaml_ng::Value),
+    v: &'a saphyr::YamlOwned,
+    f: &mut impl FnMut(Option<&'a str>, &'a saphyr::YamlOwned),
 ) {
-    use serde_yaml_ng::Value;
+    use saphyr::YamlOwned as Value;
     match v {
         Value::Mapping(m) => {
             for (k, child) in m {
@@ -94,7 +94,7 @@ fn provenance(p: &Project) -> Outcome {
     check(
         t.contains("attest-build-provenance") || t.contains("actions/attest") || t.contains("slsa"),
         "No workflow creates build provenance attestations",
-        "Add `actions/attest-build-provenance` to the release workflow.",
+        "Add `actions/attest` to the release workflow. Pin it to a full commit SHA. `actions/attest-build-provenance` is only a wrapper around it.",
     )
 }
 
@@ -193,5 +193,13 @@ mod tests {
             "permissions:\n  id-token: write\nenv:\n  T: ${{ secrets['CARGO_REGISTRY_TOKEN'] }}\n";
         let (_d, p) = project(&[(WF, bracket)]);
         assert!(!passes(&trusted_publishing(&p)));
+    }
+
+    #[test]
+    fn provenance_fix_recommends_actions_attest() {
+        let (_d, p) = crate::testutil::project(&[(WF, "x: 1")]);
+        let (_, fix) = crate::testutil::failure(&provenance(&p));
+        assert!(fix.contains("`actions/attest`"), "{fix}");
+        assert!(fix.contains("full commit SHA"), "{fix}");
     }
 }

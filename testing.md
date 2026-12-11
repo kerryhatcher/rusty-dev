@@ -26,6 +26,33 @@ cargo test --doc --locked
 - `cargo test --doc --locked` compiles and executes the applicable examples
   in the API documentation of a library target.
 
+## Test classes
+
+Put each test in the class that matches what it checks. The class does not
+depend on the technique that made the input.
+
+| Class | Other names | What it checks |
+| --- | --- | --- |
+| positive | happy path | Valid input and normal conditions give the specified result. |
+| negative | error path | Invalid input or conditions are rejected, or fail in the specified way. |
+| robustness | | The code survives, and stays correct, with input or conditions that the code was not written for. |
+
+Placement rule: if the specification says that the input is invalid, the test is
+`negative`. If the specification does not cover the input or the condition, and
+the test checks that the code survives and cleans up, the test is `robustness`.
+
+Property-based tests, fuzzing, boundary-value analysis, and fault injection are
+techniques. They make inputs and conditions. A test from any technique belongs
+to one of the three classes.
+
+These definitions are working definitions from general sources
+([TechTarget](https://www.techtarget.com/searchsoftwarequality/tip/Positive-vs-negative-testing-Differences-and-examples),
+[Wikipedia: Robustness testing](https://en.wikipedia.org/wiki/Robustness_testing),
+[SEI/CMU](https://www.sei.cmu.edu/library/robustness-testing-of-software-intensive-systems-explanation-and-guide)).
+They are not copied from the ISTQB glossary, which this guide did not check.
+To select one class in CI, use a name filter, for example
+`cargo nextest run rejects_` for tests whose names contain `rejects_`. The filter matches a part of the name, so choose name words that only one class uses.
+
 ## Unit tests
 
 Put unit tests in a `mod tests` block next to the code.
@@ -57,6 +84,9 @@ mod tests {
    private functions in the parent module.
 2. If possible, use one test for each behavior. For example,
    `name_defaults_when_missing` checks the default for a missing name.
+   Name a test with the scenario and the expected result, for example
+   `rejects_a_pool_larger_than_16_mib`. Name a property test for the property, for
+   example `clip_is_always_inside_the_display`.
 3. Add tests for empty strings, zero, limit values, incorrect UTF-8, incorrect types, and missing fields.
 4. Add a test for each fallback branch.
 5. If an assertion compares exact floating-point values, add
@@ -108,6 +138,77 @@ fn valid_input_prints_configured_name() {
   environment variables can cause a race condition.
 - Use `tempfile::tempdir()` in filesystem tests. It removes a temporary
   directory when its handle goes out of scope.
+- Keep a dependency that only an integration test uses in `[dev-dependencies]`.
+  The Cargo lint `cargo::unused_dependencies` does not examine that table. Do
+  not set `unused_crate_dependencies` to find it: that `rustc` lint reports the
+  dev-dependency as unused in the library and binary targets. Use
+  `cargo machete --with-metadata` instead. Refer to
+  [Unused dependencies](dependencies.md#unused-dependencies).
+
+Bessemer checks test use with `testing/nextest` (L2) and `testing/coverage` (L2).
+
+### Fault injection
+
+Rule 4 asks for a test for each fallback branch. To make the code take that
+branch, inject the fault. Make the file path, the reader, or the process
+spawner a parameter, so that the test can replace it with one that fails.
+
+```rust
+use std::io;
+
+#[derive(Debug, PartialEq)]
+enum PoolError {
+    Unreadable,
+    Invalid,
+}
+
+/// The reader is a parameter, so that a test can make it fail.
+fn pool_size(read: impl Fn(&str) -> io::Result<String>) -> Result<usize, PoolError> {
+    let text = read("/proc/pool_size").map_err(|_| PoolError::Unreadable)?;
+    text.trim().parse().map_err(|_| PoolError::Invalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_an_unreadable_file_as_unreadable() {
+        let missing = |_: &str| Err(io::Error::from(io::ErrorKind::NotFound));
+        assert_eq!(pool_size(missing), Err(PoolError::Unreadable));
+    }
+
+    #[test]
+    fn rejects_a_truncated_value() {
+        let truncated = |_: &str| Ok("12x".to_string());
+        assert_eq!(pool_size(truncated), Err(PoolError::Invalid));
+    }
+}
+```
+
+Faults to inject:
+
+- A missing executable or file.
+- A file that is truncated after it is opened.
+- An unreadable `/proc` or `/sys` entry.
+- A peer that disconnects during an operation.
+- A spawner or a path that fails.
+
+A test with an injected fault is `negative` if the specification names the
+failure, and `robustness` if it does not.
+
+### Reproduce stateful and concurrent failures
+
+Make randomized tests replayable. Capture the seed, revision, and relevant
+runtime configuration on failure. Route random choices and, where practical,
+scheduling and fault injection through test-controlled inputs. Use a simple
+reference model to check externally visible state after operations complete,
+time out, or are cancelled. For a critical service, consider running a
+model-backed canary across deployments to check behavior over time.
+
+[Dropbox sync testing](https://dropbox.tech/infrastructure/-testing-our-new-sync-engine) ·
+[AWS ShardStore](https://www.amazon.science/publications/using-lightweight-formal-methods-to-validate-a-key-value-storage-node-in-amazon-s3) ·
+[AWS S3 Express](https://www.amazon.science/publications/validating-a-high-performance-cloud-object-store-with-lightweight-formal-methods)
 
 ## Property-based testing
 
@@ -127,6 +228,15 @@ proptest! {
 }
 ```
 
+`proptest` draws random values. It can miss a bug that only one input value
+triggers, because a random draw reaches one value with a very low probability.
+A coverage-guided fuzzer such as [`cargo-fuzz`](https://rust-fuzz.github.io/book/)
+can find such a case. Use both for parsers and decoders. This is a possibility,
+not a measured rate. Refer to [Secure development](secure-development.md) for the
+fuzzing rules.
+
+Bessemer checks for a dev-dependency with `testing/property-tests` (L3).
+
 ## Mutation testing, coverage, and `unsafe` verification
 
 - [`cargo-mutants`](https://mutants.rs/) changes the code and checks if the test
@@ -136,11 +246,36 @@ proptest! {
   a test suite with high line coverage.
 - [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov) measures code coverage.
   Use `cargo llvm-cov nextest` to find error paths and edge cases that the
-  tests do not execute.
+  tests do not execute. `cargo llvm-cov nextest` does not run doctests, so its
+  report leaves them out, and `cargo llvm-cov nextest --doctests` stops with an
+  error. To include doctests, run nightly Rust and merge the data:
+  `cargo llvm-cov clean --workspace` (so that data from an earlier run does not
+  appear in the report), then `cargo llvm-cov --no-report nextest`, then `cargo llvm-cov --no-report --doc`,
+  then `cargo llvm-cov report --doctests --lcov --output-path lcov.info`.
+  `cargo-llvm-cov` marks `--doctests` as unstable.
 - If the crate contains `unsafe` blocks, use `cargo +nightly miri test` in CI.
   Miri can identify aliasing violations, uninitialized reads, and incorrect
   pointer provenance. For critical invariants, you can use bounded model checking
   with [Kani](https://model-checking.github.io/kani/).
+- To prove that a small safe function is correct for all inputs, use a verified
+  core with Charon, Aeneas, and Lean 4. The assurance ladder is: property tests
+  and fuzzing, then Miri, then Kani, then a Lean proof. Each step costs more and
+  covers a different class of defect. Stop at the first step that covers the
+  risk. Refer to [Formal verification](formal-verification.md).
+
+Bessemer checks mutation testing with `testing/mutation` (L3).
+
+## API contracts and migration comparisons
+
+Turn each precondition into an assertion. For a parse API that accepts up to
+64 KiB, test one byte below the limit, at the limit, and one byte over it.
+Assert the returned error variant and that rejection leaves state intact.
+When a production input exposes a defect, reduce it to the smallest input
+that still fails and run the regression against the fixed build. For a port,
+run the same inputs against both versions as described in the
+[migration guide](rust-migrations.md#validate-the-migration).
+
+[RustGTC](https://doi.org/10.1145/3832783.3837531) · [RICE](https://doi.org/10.1145/3832277)
 
 ## Regression tests
 

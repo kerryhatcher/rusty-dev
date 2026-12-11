@@ -1,6 +1,9 @@
 //! Project model: the files of a Rust project, read once.
 
+use saphyr::LoadableYamlNode;
+
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::rule::ProjectType;
@@ -63,10 +66,10 @@ pub struct Member {
 /// A GitHub Actions workflow file.
 #[derive(Debug, Clone)]
 pub struct Workflow {
-    /// Path relative to the project root.
+    /// Path relative to the project root, including `..` for repository-level workflows.
     pub path: PathBuf,
     /// Parsed YAML.
-    pub doc: serde_yaml_ng::Value,
+    pub doc: saphyr::YamlOwned,
     /// Raw text.
     pub text: String,
 }
@@ -112,7 +115,20 @@ impl Project {
             .unwrap_or_default();
         let toolchain = read_toml(root, "rust-toolchain.toml", &mut errors);
         let cargo_config = read_toml(root, ".cargo/config.toml", &mut errors);
-        let workflows = load_workflows(root, &mut errors);
+        let repo_root = repository_root(root);
+        let workflow_error_start = errors.len();
+        let workflows = load_workflows(&repo_root, &mut errors);
+        let prefix = relative_repo_prefix(root, &repo_root);
+        let workflows = workflows
+            .into_iter()
+            .map(|mut w| {
+                w.path = prefix.join(w.path);
+                w
+            })
+            .collect();
+        for (path, _) in &mut errors[workflow_error_start..] {
+            *path = prefix.join(&*path);
+        }
         let project_type =
             type_override.unwrap_or_else(|| detect_type(manifest.as_ref(), &members));
         Ok(Project {
@@ -139,6 +155,87 @@ impl Project {
         read_small_text(&self.root.join(rel))
     }
 
+    /// True when a repository-level file exists in the project or repository root.
+    #[must_use]
+    pub fn repo_exists(&self, rel: &str) -> bool {
+        self.exists(rel) || repository_root(&self.root).join(rel).exists()
+    }
+
+    /// Pick the first candidate that exists, preferring all project-local candidates over the
+    /// repository root, and read it. A local candidate that exists but cannot be inspected or read yields its
+    /// error; the repository copy is only used when no local candidate exists.
+    #[must_use]
+    pub fn repo_read_first(&self, paths: &[&str]) -> Option<(PathBuf, Result<String, String>)> {
+        let repo = repository_root(&self.root);
+        let prefix = relative_repo_prefix(&self.root, &repo);
+        for (root, relative) in [(&self.root, PathBuf::new()), (&repo, prefix)] {
+            for path in paths {
+                let full = root.join(path);
+                match full.symlink_metadata() {
+                    Ok(_) => return Some((relative.join(path), read_bounded(&full))),
+                    // Only a missing candidate means "keep searching"; anything else (such as a
+                    // permission failure) must not let a repository copy mask the local one.
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Some((relative.join(path), Err(e.to_string()))),
+                }
+            }
+        }
+        None
+    }
+
+    pub(crate) fn repo_root(&self) -> PathBuf {
+        repository_root(&self.root)
+    }
+
+    /// Cargo's default target directory for the checked manifest.
+    pub(crate) fn default_target_dir(&self) -> PathBuf {
+        let root = fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
+        if self
+            .manifest
+            .as_ref()
+            .is_some_and(|m| m.contains_key("workspace"))
+        {
+            return root.join("target");
+        }
+        if let Some(workspace) = self
+            .manifest
+            .as_ref()
+            .and_then(|m| m.get("package"))
+            .and_then(|p| p.get("workspace"))
+            .and_then(toml::Value::as_str)
+        {
+            let workspace = root.join(workspace);
+            return fs::canonicalize(&workspace)
+                .unwrap_or(workspace)
+                .join("target");
+        }
+        for ancestor in root.ancestors().skip(1) {
+            let Some(manifest) = read_bounded(&ancestor.join("Cargo.toml"))
+                .ok()
+                .and_then(|s| s.parse::<toml::Table>().ok())
+            else {
+                continue;
+            };
+            let Some(workspace) = manifest.get("workspace") else {
+                continue;
+            };
+            let relative = root.strip_prefix(ancestor).unwrap_or(&root);
+            if workspace_excludes(workspace, relative) {
+                continue;
+            }
+            if workspace_contains(ancestor, &manifest, relative) {
+                return ancestor.join("target");
+            }
+            // Cargo selects the first non-excluding root, then validates membership.
+            break;
+        }
+        root.join("target")
+    }
+
+    pub(crate) fn workflow_dir(&self) -> PathBuf {
+        relative_repo_prefix(&self.root, &self.repo_root()).join(".github/workflows")
+    }
+
     /// The root manifest and every member manifest, with their relative paths.
     #[must_use]
     pub fn all_manifests(&self) -> Vec<(PathBuf, &toml::Table)> {
@@ -152,6 +249,14 @@ impl Project {
         out
     }
 
+    pub(crate) fn property_workspace(&self) -> (Option<toml::Table>, Vec<Member>) {
+        match &self.manifest {
+            Some(m) if m.contains_key("workspace") => (Some(m.clone()), self.members.clone()),
+            Some(m) => load_project_members(&self.root, m, &mut Vec::new()),
+            None => (None, Vec::new()),
+        }
+    }
+
     /// Text of every workflow, joined. Useful for keyword checks.
     #[must_use]
     pub fn workflow_text(&self) -> String {
@@ -161,6 +266,23 @@ impl Project {
             .collect::<Vec<_>>()
             .join("\n")
     }
+}
+
+fn repository_root(root: &Path) -> PathBuf {
+    let absolute = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    absolute
+        .ancestors()
+        .find(|p| p.join(".git").exists())
+        .unwrap_or(&absolute)
+        .to_path_buf()
+}
+
+fn relative_repo_prefix(root: &Path, repo: &Path) -> PathBuf {
+    let absolute = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    absolute.strip_prefix(repo).map_or_else(
+        |_| PathBuf::new(),
+        |p| p.components().map(|_| "..").collect(),
+    )
 }
 
 fn read_toml(root: &Path, rel: &str, errors: &mut Vec<(PathBuf, String)>) -> Option<toml::Table> {
@@ -428,6 +550,140 @@ fn path_dependencies(
     out
 }
 
+// Cargo compares literal exclude and member paths as prefixes, without glob expansion.
+fn workspace_excludes(workspace: &toml::Value, dir: &Path) -> bool {
+    let has_prefix = |key: &str| {
+        workspace
+            .get(key)
+            .and_then(toml::Value::as_array)
+            .is_some_and(|entries| {
+                entries.iter().filter_map(toml::Value::as_str).any(|entry| {
+                    normalize_relative(Path::new(entry))
+                        .is_some_and(|prefix| dir.starts_with(prefix))
+                })
+            })
+    };
+    has_prefix("exclude") && !has_prefix("members")
+}
+
+// Resolve only ownership for the target-directory rule, without changing project member loading.
+fn workspace_contains(root: &Path, manifest: &toml::Table, wanted: &Path) -> bool {
+    let Some(workspace) = manifest.get("workspace") else {
+        return false;
+    };
+    let mut queue = vec![PathBuf::new()];
+    if let Some(entries) = workspace.get("members").and_then(toml::Value::as_array) {
+        for entry in entries.iter().filter_map(toml::Value::as_str) {
+            queue.extend(expand_member(root, entry, &mut Vec::new()));
+        }
+    }
+    let mut visited = std::collections::HashSet::new();
+    while let Some(dir) = queue.pop() {
+        let Some(dir) = normalize_relative(&dir) else {
+            continue;
+        };
+        if !visited.insert(dir.clone()) || workspace_excludes(workspace, &dir) {
+            continue;
+        }
+        let member_manifest = if dir.as_os_str().is_empty() {
+            Some(manifest.clone())
+        } else {
+            read_small_text(&root.join(&dir).join("Cargo.toml"))
+                .and_then(|text| text.parse::<toml::Table>().ok())
+        };
+        if let Some(member_manifest) = member_manifest {
+            if dir == wanted {
+                return true;
+            }
+            queue.extend(path_dependencies(&member_manifest, &dir, Some(manifest)));
+        }
+    }
+    false
+}
+
+// Keep the scanned crate as the project root while including its owning workspace.
+fn load_project_members(
+    root: &Path,
+    manifest: &toml::Table,
+    errors: &mut Vec<(PathBuf, String)>,
+) -> (Option<toml::Table>, Vec<Member>) {
+    let absolute = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let explicit = manifest
+        .get("package")
+        .and_then(|p| p.get("workspace"))
+        .and_then(toml::Value::as_str);
+    let candidates: Vec<PathBuf> = if let Some(path) = explicit {
+        vec![absolute.join(path)]
+    } else {
+        absolute
+            .ancestors()
+            .skip(1)
+            .map(Path::to_path_buf)
+            .collect()
+    };
+    for candidate in candidates {
+        let candidate = fs::canonicalize(&candidate).unwrap_or(candidate);
+        let Some(ws) = read_small_text(&candidate.join("Cargo.toml"))
+            .and_then(|s| s.parse::<toml::Table>().ok())
+        else {
+            continue;
+        };
+        let Some(workspace) = ws.get("workspace") else {
+            continue;
+        };
+        if explicit.is_none() {
+            let Ok(relative) = absolute.strip_prefix(&candidate) else {
+                continue;
+            };
+            if workspace_excludes(workspace, relative) {
+                continue;
+            }
+            if !workspace_contains(&candidate, &ws, relative) {
+                break;
+            }
+        }
+        let Some(common) = absolute.ancestors().find(|a| candidate.starts_with(a)) else {
+            continue;
+        };
+        let Ok(from_common) = absolute.strip_prefix(common) else {
+            continue;
+        };
+        let Ok(to_workspace) = candidate.strip_prefix(common) else {
+            continue;
+        };
+        let prefix: PathBuf = from_common
+            .components()
+            .map(|_| std::ffi::OsStr::new(".."))
+            .chain(
+                to_workspace
+                    .components()
+                    .map(std::path::Component::as_os_str),
+            )
+            .collect();
+        let mut ws_errors = Vec::new();
+        let mut members = load_members(&candidate, &ws, &mut ws_errors);
+        if ws.contains_key("package") {
+            members.push(Member {
+                dir: PathBuf::new(),
+                manifest: ws.clone(),
+            });
+        }
+        errors.extend(
+            ws_errors
+                .into_iter()
+                .map(|(path, error)| (prefix.join(path), error)),
+        );
+        members.retain(|m| {
+            fs::canonicalize(candidate.join(&m.dir)).ok().as_deref() != Some(absolute.as_path())
+        });
+        for member in &mut members {
+            member.dir = prefix.join(&member.dir);
+        }
+        return (Some(ws), members);
+    }
+    (None, Vec::new())
+}
+
 fn load_members(
     root: &Path,
     manifest: &toml::Table,
@@ -496,6 +752,7 @@ fn add_implicit_members(
     errors: &mut Vec<(PathBuf, String)>,
 ) {
     let ws = Some(root_manifest);
+    let workspace = root_manifest.get("workspace");
     let mut queue: Vec<(PathBuf, Vec<PathBuf>)> = vec![(
         PathBuf::new(),
         path_dependencies(root_manifest, Path::new(""), ws),
@@ -507,8 +764,10 @@ fn add_implicit_members(
     );
     while let Some((_, deps)) = queue.pop() {
         for dir in deps {
+            // Cargo excludes everything under an excluded path, not only that directory.
             if dir.as_os_str().is_empty()
                 || excluded.contains(&dir)
+                || workspace.is_some_and(|w| workspace_excludes(w, &dir))
                 || members.iter().any(|m| m.dir == dir)
             {
                 continue;
@@ -522,6 +781,149 @@ fn add_implicit_members(
                 members.push(Member { dir, manifest });
             }
         }
+    }
+}
+
+// Bound the recursion and the expanded size that Saphyr's document loader sees on
+// untrusted workflows. Saphyr clones an anchored subtree at every alias, and it
+// counts a mapping key as one node without traversing it. Both limits therefore
+// apply to the document after aliases are resolved.
+const MAX_WORKFLOW_YAML_DEPTH: usize = 100;
+const MAX_WORKFLOW_YAML_NODES: u64 = 100_000;
+/// Total scalar bytes after aliases. One long anchored scalar can repeat cheaply by node count.
+const MAX_WORKFLOW_YAML_BYTES: u64 = 16 * 1024 * 1024;
+
+/// A collection that the parser has opened and not yet closed.
+struct OpenCollection {
+    anchor: usize,
+    size: u64,
+    height: usize,
+    bytes: u64,
+}
+
+/// Adds a finished node to its parent, records it under its anchor, and applies both limits.
+fn finish_yaml_node(
+    open: &mut [OpenCollection],
+    anchors: &mut std::collections::HashMap<usize, (u64, usize, u64)>,
+    anchor: usize,
+    (size, height, bytes): (u64, usize, u64),
+) -> Result<(), String> {
+    // Anchor 0 means that the node has no anchor.
+    if anchor != 0 {
+        anchors.insert(anchor, (size, height, bytes));
+    }
+    if open.len() + height > MAX_WORKFLOW_YAML_DEPTH {
+        return Err(format!(
+            "YAML nesting exceeds {MAX_WORKFLOW_YAML_DEPTH} collections"
+        ));
+    }
+    if size > MAX_WORKFLOW_YAML_NODES {
+        return Err(format!(
+            "YAML expands to more than {MAX_WORKFLOW_YAML_NODES} nodes after aliases"
+        ));
+    }
+    if bytes > MAX_WORKFLOW_YAML_BYTES {
+        return Err(format!(
+            "YAML expands to more than {MAX_WORKFLOW_YAML_BYTES} bytes of text after aliases"
+        ));
+    }
+    if let Some(parent) = open.last_mut() {
+        parent.size = parent.size.saturating_add(size);
+        parent.bytes = parent.bytes.saturating_add(bytes);
+        parent.height = parent.height.max(height + 1);
+    }
+    Ok(())
+}
+
+fn check_workflow_yaml_depth(text: &str) -> Result<(), String> {
+    use saphyr_parser::{Event, Parser};
+    use std::collections::HashMap;
+
+    let mut parser = Parser::new_from_str(text);
+    let mut open: Vec<OpenCollection> = Vec::new();
+    // The expanded size and height of each anchored node that has ended.
+    let mut anchors: HashMap<usize, (u64, usize, u64)> = HashMap::new();
+    while let Some(event) = parser.next_event() {
+        match event.map_err(|e| e.to_string())?.0 {
+            Event::DocumentStart(_) => anchors.clear(),
+            Event::SequenceStart(anchor, tag) | Event::MappingStart(anchor, tag) => {
+                if open.len() >= MAX_WORKFLOW_YAML_DEPTH {
+                    return Err(format!(
+                        "YAML nesting exceeds {MAX_WORKFLOW_YAML_DEPTH} collections"
+                    ));
+                }
+                open.push(OpenCollection {
+                    anchor,
+                    size: 1,
+                    height: 1,
+                    // Each alias clones the tag with the node, so it counts too.
+                    bytes: tag_bytes(tag.as_deref()),
+                });
+            }
+            Event::SequenceEnd | Event::MappingEnd => {
+                if let Some(done) = open.pop() {
+                    finish_yaml_node(
+                        &mut open,
+                        &mut anchors,
+                        done.anchor,
+                        (done.size, done.height, done.bytes),
+                    )?;
+                }
+            }
+            Event::Scalar(value, _, anchor, tag) => {
+                check_tagged_scalar(&value, tag.as_deref())?;
+                let node = (1, 0, value.len() as u64 + tag_bytes(tag.as_deref()));
+                finish_yaml_node(&mut open, &mut anchors, anchor, node)?;
+            }
+            Event::Alias(id) => {
+                let node = anchors.get(&id).copied().unwrap_or((1, 0, 0));
+                finish_yaml_node(&mut open, &mut anchors, 0, node)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn tag_bytes(tag: Option<&saphyr_parser::Tag>) -> u64 {
+    tag.map_or(0, |t| (t.handle.len() + t.suffix.len()) as u64)
+}
+
+/// Reject a scalar whose core-schema tag does not fit its text, such as `!!bool invalid`.
+/// Saphyr turns these into `BadValue`, but its resolver is stricter than YAML for valid
+/// text such as `!!bool False` or `!!int 0x10`, so the check is done here instead.
+fn check_tagged_scalar(value: &str, tag: Option<&saphyr_parser::Tag>) -> Result<(), String> {
+    let Some(tag) = tag.filter(|t| t.is_yaml_core_schema()) else {
+        return Ok(());
+    };
+    let text = value.trim();
+    let ok = match tag.suffix.as_str() {
+        "bool" => matches!(text, "true" | "True" | "TRUE" | "false" | "False" | "FALSE"),
+        "int" => {
+            let digits = text.trim_start_matches(['+', '-']);
+            let (radix, body) = if let Some(h) = digits.strip_prefix("0x") {
+                (16, h)
+            } else if let Some(o) = digits.strip_prefix("0o") {
+                (8, o)
+            } else {
+                (10, digits)
+            };
+            !body.is_empty() && body.chars().all(|c| c.is_digit(radix))
+        }
+        "float" => {
+            let lower = text.trim_start_matches(['+', '-']).to_ascii_lowercase();
+            matches!(lower.as_str(), ".inf" | ".nan") || text.parse::<f64>().is_ok()
+        }
+        _ => true,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(format!(
+            "YAML value `{}` does not match its tag !!{}",
+            text.chars().take(40).collect::<String>(),
+            tag.suffix
+        ))
     }
 }
 
@@ -541,13 +943,16 @@ fn load_workflows(root: &Path, errors: &mut Vec<(PathBuf, String)>) -> Vec<Workf
     for path in paths {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
         match read_bounded(&path) {
-            Ok(text) => match serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text) {
-                Ok(doc) => out.push(Workflow {
+            Ok(text) => match check_workflow_yaml_depth(&text)
+                .and_then(|()| saphyr::YamlOwned::load_from_str(&text).map_err(|e| e.to_string()))
+            {
+                Ok(mut docs) if docs.len() == 1 => out.push(Workflow {
                     path: rel,
-                    doc,
+                    doc: docs.remove(0),
                     text,
                 }),
-                Err(e) => errors.push((rel, e.to_string())),
+                Ok(_) => errors.push((rel, "expected a single YAML document".to_string())),
+                Err(e) => errors.push((rel, e)),
             },
             Err(e) => errors.push((rel, e)),
         }
@@ -799,6 +1204,12 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
+    fn project_dir() -> TempDir {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join(".git")).unwrap();
+        dir
+    }
+
     fn write(dir: &TempDir, rel: &str, text: &str) {
         let p = dir.path().join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -809,7 +1220,7 @@ mod tests {
 
     #[test]
     fn loads_package_manifest() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         let p = Project::load(d.path(), None).unwrap();
         assert!(p.manifest.is_some());
@@ -819,7 +1230,7 @@ mod tests {
 
     #[test]
     fn loads_virtual_workspace_members() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\n");
         write(&d, "a/Cargo.toml", PKG);
         let p = Project::load(d.path(), None).unwrap();
@@ -829,7 +1240,7 @@ mod tests {
 
     #[test]
     fn expands_star_members() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
         write(&d, "crates/a/Cargo.toml", PKG);
         write(&d, "crates/b/Cargo.toml", PKG);
@@ -839,7 +1250,7 @@ mod tests {
 
     #[test]
     fn invalid_toml_is_recorded_not_fatal() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         write(&d, "rust-toolchain.toml", "[toolchain\n");
         let p = Project::load(d.path(), None).unwrap();
@@ -850,7 +1261,7 @@ mod tests {
 
     #[test]
     fn invalid_workflow_yaml_is_recorded() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         write(&d, ".github/workflows/ci.yml", "a: [unclosed\n");
         write(&d, ".github/workflows/ok.yaml", "name: ok\n");
@@ -860,15 +1271,169 @@ mod tests {
     }
 
     #[test]
+    fn deeply_nested_workflows_are_recorded_and_other_workflows_load() {
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        let mut block = String::new();
+        for i in 0..=MAX_WORKFLOW_YAML_DEPTH {
+            block.push_str(&"  ".repeat(i));
+            block.push_str("key:\n");
+        }
+        let flow = format!(
+            "{}value{}\n",
+            "[".repeat(MAX_WORKFLOW_YAML_DEPTH + 1),
+            "]".repeat(MAX_WORKFLOW_YAML_DEPTH + 1)
+        );
+        write(&d, ".github/workflows/block.yml", &block);
+        write(&d, ".github/workflows/flow.yml", &flow);
+        write(&d, ".github/workflows/ok.yml", "name: ok\n");
+
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.workflows.len(), 1);
+        assert!(p.workflows[0].path.ends_with("ok.yml"));
+        assert_eq!(p.parse_errors.len(), 2);
+        for (path, error) in &p.parse_errors {
+            assert!(path.ends_with("block.yml") || path.ends_with("flow.yml"));
+            assert!(error.contains("YAML nesting exceeds"), "{error}");
+        }
+        let allowed = format!(
+            "{}value{}",
+            "[".repeat(MAX_WORKFLOW_YAML_DEPTH),
+            "]".repeat(MAX_WORKFLOW_YAML_DEPTH)
+        );
+        assert!(check_workflow_yaml_depth(&allowed).is_ok());
+    }
+
+    #[test]
+    fn repeated_long_scalars_and_bad_values_are_recorded() {
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        // Few nodes, but about 18 MB of text after the aliases resolve.
+        let big = format!(
+            "a: &s {}\nb: [{}]\n",
+            "x".repeat(900_000),
+            vec!["*s"; 20].join(", ")
+        );
+        write(&d, ".github/workflows/big.yml", &big);
+        write(
+            &d,
+            ".github/workflows/bad.yml",
+            "permissions: !!bool invalid\n",
+        );
+        write(
+            &d,
+            ".github/workflows/ok.yml",
+            "permissions:\n  contents: read\n",
+        );
+
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.workflows.len(), 1);
+        assert!(p.workflows[0].path.ends_with("ok.yml"));
+        assert_eq!(p.parse_errors.len(), 2);
+        let big_err = p
+            .parse_errors
+            .iter()
+            .find(|(f, _)| f.ends_with("big.yml"))
+            .unwrap();
+        assert!(big_err.1.contains("bytes of text"), "{}", big_err.1);
+        let bad_err = p
+            .parse_errors
+            .iter()
+            .find(|(f, _)| f.ends_with("bad.yml"))
+            .unwrap();
+        assert!(
+            bad_err.1.contains("does not match its tag"),
+            "{}",
+            bad_err.1
+        );
+    }
+
+    #[test]
+    fn valid_tagged_scalars_load_and_tag_bytes_are_bounded() {
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        write(
+            &d,
+            ".github/workflows/ok.yml",
+            "env:\n  A: !!bool False\n  B: !!int 0x10\n  C: !!float .inf\n  D: !!str anything\n",
+        );
+        // A long tag on an anchored node, repeated by aliases.
+        let tag = "t".repeat(900_000);
+        let big = format!(
+            "a: &s !<tag:example.com,2026:{tag}> x\nb: [{}]\n",
+            vec!["*s"; 20].join(", ")
+        );
+        write(&d, ".github/workflows/big.yml", &big);
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.workflows.len(), 1);
+        assert!(p.workflows[0].path.ends_with("ok.yml"));
+        assert_eq!(p.parse_errors.len(), 1);
+        assert!(
+            p.parse_errors[0].1.contains("bytes of text"),
+            "{}",
+            p.parse_errors[0].1
+        );
+    }
+
+    #[test]
+    fn alias_expansion_is_bounded_and_other_workflows_load() {
+        use std::fmt::Write as _;
+
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        // Each level doubles the expanded size. The final alias is a mapping key,
+        // which Saphyr's loader clones without traversing.
+        let mut size = String::from("l0: &a0 [x, x]\n");
+        for i in 1..20 {
+            writeln!(size, "l{i}: &a{i} [*a{}, *a{}]", i - 1, i - 1).unwrap();
+        }
+        size.push_str("? *a19\n: v\n");
+        // A chain of single-element aliases is deeper than the literal text shows.
+        let mut chain = String::from("l0: &a0 [x]\n");
+        for i in 1..=MAX_WORKFLOW_YAML_DEPTH {
+            writeln!(chain, "l{i}: &a{i} [*a{}]", i - 1).unwrap();
+        }
+        write(&d, ".github/workflows/size.yml", &size);
+        write(&d, ".github/workflows/chain.yml", &chain);
+        write(&d, ".github/workflows/ok.yml", "name: ok\n");
+
+        let p = Project::load(d.path(), None).unwrap();
+        assert_eq!(p.workflows.len(), 1);
+        assert!(p.workflows[0].path.ends_with("ok.yml"));
+        assert_eq!(p.parse_errors.len(), 2, "{:?}", p.parse_errors);
+        for (path, error) in &p.parse_errors {
+            if path.ends_with("size.yml") {
+                assert!(error.contains("YAML expands"), "{error}");
+            } else {
+                assert!(error.contains("YAML nesting exceeds"), "{error}");
+            }
+        }
+    }
+
+    #[test]
+    fn ordinary_workflow_aliases_still_load() {
+        let d = project_dir();
+        write(&d, "Cargo.toml", PKG);
+        write(
+            &d,
+            ".github/workflows/ci.yml",
+            "name: ci\non: push\nx-step: &step\n  run: echo hi\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps: [*step, *step]\n",
+        );
+        let p = Project::load(d.path(), None).unwrap();
+        assert!(p.parse_errors.is_empty(), "{:?}", p.parse_errors);
+        assert_eq!(p.workflows.len(), 1);
+    }
+
+    #[test]
     fn missing_dir_is_not_found() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         let err = Project::load(&d.path().join("nope"), None).unwrap_err();
         assert!(matches!(err, LoadError::NotFound(_)));
     }
 
     #[test]
     fn no_cargo_toml_is_no_manifest() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         let err = Project::load(d.path(), None).unwrap_err();
         assert!(matches!(err, LoadError::NoManifest(_)));
     }
@@ -891,7 +1456,7 @@ mod tests {
             ("serde", ProjectType::Library),
         ];
         for (dep, want) in cases {
-            let d = TempDir::new().unwrap();
+            let d = project_dir();
             write(
                 &d,
                 "Cargo.toml",
@@ -904,7 +1469,7 @@ mod tests {
 
     #[test]
     fn member_dependencies_count_for_detection() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\n");
         write(
             &d,
@@ -917,7 +1482,7 @@ mod tests {
 
     #[test]
     fn override_wins() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -929,7 +1494,7 @@ mod tests {
 
     #[test]
     fn exists_and_read_helpers() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         write(&d, "justfile", "ci:\n");
         let p = Project::load(d.path(), None).unwrap();
@@ -941,7 +1506,7 @@ mod tests {
 
     #[test]
     fn members_glob_star_and_prefix_patterns() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -961,7 +1526,7 @@ mod tests {
 
     #[test]
     fn members_exclude_and_dot_are_handled() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -976,7 +1541,7 @@ mod tests {
 
     #[test]
     fn unresolved_member_is_recorded() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", "[workspace]\nmembers = [\"missing\"]\n");
         let p = Project::load(d.path(), None).unwrap();
         assert!(
@@ -988,7 +1553,7 @@ mod tests {
 
     #[test]
     fn dev_dependencies_do_not_set_project_type() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1000,7 +1565,7 @@ mod tests {
 
     #[test]
     fn target_specific_dependencies_set_project_type() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1013,7 +1578,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn fifo_named_like_a_project_file_does_not_hang() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         let fifo = d.path().join("justfile");
         assert!(
@@ -1033,7 +1598,7 @@ mod tests {
 
     #[test]
     fn members_double_star_matches_zero_or_more_levels() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1059,7 +1624,7 @@ mod tests {
 
     #[test]
     fn path_dependencies_inside_the_workspace_are_implicit_members() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1088,7 +1653,7 @@ mod tests {
 
     #[test]
     fn implicit_members_skip_outside_excluded_duplicate_and_non_workspace() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1106,7 +1671,7 @@ mod tests {
             p.members.iter().map(|m| &m.dir).collect::<Vec<_>>()
         );
 
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1123,7 +1688,7 @@ mod tests {
 
     #[test]
     fn members_glob_character_classes_negation_and_deep_recursion() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1160,7 +1725,7 @@ mod tests {
 
     #[test]
     fn renamed_dependencies_use_the_package_name() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1172,7 +1737,7 @@ mod tests {
 
     #[test]
     fn unused_workspace_dependencies_do_not_set_project_type() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1186,7 +1751,7 @@ mod tests {
 
     #[test]
     fn inherited_workspace_dependencies_set_project_type() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1203,7 +1768,7 @@ mod tests {
 
     #[test]
     fn oversized_toml_and_yaml_are_diagnostics_not_reads() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(&d, "Cargo.toml", PKG);
         let big = "# pad\n".repeat(200_000);
         write(&d, "rust-toolchain.toml", &big);
@@ -1221,7 +1786,7 @@ mod tests {
 
     #[test]
     fn unused_workspace_dependency_paths_are_not_members() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1236,7 +1801,7 @@ mod tests {
 
     #[test]
     fn inherited_path_dependency_is_a_member_relative_to_the_root() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1261,9 +1826,31 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
+    fn inaccessible_local_candidate_is_not_replaced_by_repository_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = project_dir();
+        write(&d, ".github/dependabot.yml", "cooldown:\n");
+        write(&d, "crates/demo/Cargo.toml", PKG);
+        write(&d, "crates/demo/.github/dependabot.yaml", "version: 2\n");
+        let locked = d.path().join("crates/demo/.github");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let readable_anyway = fs::symlink_metadata(locked.join("dependabot.yaml")).is_ok(); // For example as root.
+        let p = Project::load(&d.path().join("crates/demo"), None).unwrap();
+        let found = p.repo_read_first(&[".github/dependabot.yml", ".github/dependabot.yaml"]);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        if readable_anyway {
+            return;
+        }
+        let (path, text) = found.expect("the local candidate is reported");
+        assert_eq!(path, Path::new(".github/dependabot.yml"));
+        assert!(text.is_err(), "{text:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
     fn unreadable_directories_during_glob_expansion_are_reported() {
         use std::os::unix::fs::PermissionsExt;
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1309,7 +1896,7 @@ mod tests {
 
     #[test]
     fn target_files_follow_autodiscovery_and_configured_paths() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1357,7 +1944,7 @@ mod tests {
 
     #[test]
     fn autobins_and_autotests_can_be_turned_off() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         write(
             &d,
             "Cargo.toml",
@@ -1374,7 +1961,7 @@ mod tests {
 
     #[test]
     fn repeated_double_star_segments_do_not_multiply_work() {
-        let d = TempDir::new().unwrap();
+        let d = project_dir();
         let chain: String = (0..20)
             .map(|i| ["d", i.to_string().as_str(), "/"].concat())
             .collect();

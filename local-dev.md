@@ -69,6 +69,28 @@ vet:
 geiger:
     -cargo geiger
 
+# Verified core only. Extract the Rust code to Lean. See formal-verification.md.
+# Use -p to select the verified crate, so that only that crate is extracted.
+extract:
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
+    rm -rf target/lean-fresh
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    # Remove old generated files, but keep the handwritten model files.
+    find proofs/Gate/Code -type f ! -name FunsExternal.lean ! -name TypesExternal.lean -delete
+    cp -r target/lean-fresh/Gate/Code/. proofs/Gate/Code/
+
+# Verified core only. Extract again into a fresh directory and compare it with
+# the committed files. This finds new, changed, and removed generated files.
+drift:
+    rm -rf target/lean-fresh
+    charon cargo --preset=aeneas --dest-file=target/gate.llbc -- -p gate
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    diff -r -x FunsExternal.lean -x TypesExternal.lean target/lean-fresh/Gate/Code proofs/Gate/Code
+
+# Verified core only. Build the proofs. A warning or a sorry fails the build.
+prove:
+    cd proofs && lake build --wfail
+
 # Start all checks. The command stops if a recipe fails.
 ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 ```
@@ -76,10 +98,16 @@ ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 ### What `just` does
 
 - `just` shows each recipe with its comment.
-- `just` operates on Linux, macOS, and Windows.
+- `just` operates on Linux, macOS, and Windows. The recipes use POSIX shell
+  syntax, so on Windows `sh` must be on the `PATH`. Git for Windows provides it.
 - The recipes use `--locked` where applicable. Thus, local checks use the same
   dependency versions as CI.
 - `just ci` stops when a check fails.
+- `just ci` does not run `extract` or `prove`. A project with a verified core
+  must also pass `just drift` (which shows a difference between the Rust code
+  and the committed Lean files) and `just prove`. Run `just extract` to update
+  the generated files. The axiom allow-list runs in CI only. Refer to
+  [Formal verification](formal-verification.md#ci).
 
 Add [`rust-toolchain.toml`](scaffolding.md#toolchain-pinning-rust-toolchaintoml)
 to the repository. When you first use Cargo, `rustup` installs the compiler,
@@ -97,7 +125,8 @@ instructions in Claude Code, add `@AGENTS.md` to `CLAUDE.md`.
 ## Checks
 
 Start the checks with `just ci` before you report that a change is complete.
-The command stops when a check fails. Use `just fmt` to check the format.
+The command stops when a check fails. If the project has a verified core, also
+run `just drift` and `just prove`, because `just ci` does not run them. Use `just fmt` to check the format.
 Use `just fmt-fix` to change the format.
 
 ## Project requirements
@@ -105,7 +134,8 @@ Use `just fmt-fix` to change the format.
 - Do not use `unwrap` or `expect` on external data. If the input is malformed,
   truncated, or empty, return a structured `Result` error or use a safe fallback.
 - Use Rust Edition 2024. The minimum supported Rust version (MSRV) is 1.96.
-  CI checks the `rust-version` in `Cargo.toml` against the N-4 policy.
+  CI builds and tests the crate on the `rust-version` in `Cargo.toml`. Keep
+  that version within the N-4 policy. No CI check enforces the policy.
   To use an API from a newer Rust version, first increase the MSRV in its own pull request.
 - If you add a dependency, give the reason in the pull request. Add a
   `cargo vet` audit or an exemption with an expiration date.
@@ -163,7 +193,17 @@ cargo binstall -y just cargo-nextest cargo-semver-checks cargo-audit cargo-msrv 
 
 # To compile from source, use the lockfile from each tool's package.
 cargo install --locked just cargo-nextest cargo-semver-checks cargo-audit cargo-msrv cargo-deny cargo-vet zizmor cargo-geiger
-# trivy: https://trivy.dev/latest/getting-started/installation/
+# trivy: download a pinned release and verify it before you install it.
+#   https://trivy.dev/latest/getting-started/installation/
+#   Do not use v0.69.4 or "latest". Use cosign v3, or add --new-bundle-format
+#   with cosign v2.4 or later.
+#   V=0.76.2
+#   A="trivy_${V}_Linux-64bit.tar.gz"
+#   gh release download "v${V}" --repo aquasecurity/trivy --pattern "$A" --pattern "$A.sigstore.json"
+#   cosign verify-blob "$A" --bundle "$A.sigstore.json" \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+#     --certificate-identity "https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v${V}"
+#   tar -xzf "$A" trivy   # Install only this verified archive.
 ```
 
 ## The `.gitignore` file

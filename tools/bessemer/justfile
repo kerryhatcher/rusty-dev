@@ -1,0 +1,65 @@
+# Show the recipes by default. Use `just ci` to start all checks.
+default:
+    @just --list
+
+# Run every quality check. `just ci` does not run extract, drift or prove.
+ci: fmt lint doc test msrv audit deny vet coverage
+
+audit:
+    cargo audit
+
+deny:
+    cargo deny check
+
+vet:
+    cargo vet --locked
+
+fmt:
+    cargo fmt --check
+
+lint:
+    cargo clippy --all-targets --all-features --locked -- -D warnings
+
+doc:
+    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
+
+test:
+    cargo nextest run --all-features --locked
+    cargo test --doc --all-features --locked
+
+# Measure coverage. This does not include doctests (refer to testing.md).
+coverage:
+    cargo llvm-cov nextest --all-features --locked
+
+# Test the tests: change the code and check that the tests detect it. This is slow.
+# Use `just mutants --in-diff changes.diff` for one change.
+mutants *args:
+    cargo mutants {{args}}
+
+# Test on the minimum supported Rust version. Keep it equal to `rust-version` in Cargo.toml.
+msrv:
+    RUSTUP_TOOLCHAIN=1.96 cargo test --all-features --locked
+
+# Recipes for the verified core (src/gate.rs). Refer to ../../formal-verification.md.
+# Install the tools from versions.env first.
+
+# Extract src/gate.rs to Lean and update the generated files. Old generated files are removed.
+extract:
+    charon cargo --preset=aeneas --start-from crate::gate --dest-file=target/gate.llbc -- --lib
+    rm -rf target/lean-fresh
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    # Remove old generated files, but keep the handwritten model files (none yet).
+    find proofs/Gate/Code -type f ! -name FunsExternal.lean ! -name TypesExternal.lean -delete
+    cp -r target/lean-fresh/Gate/Code/. proofs/Gate/Code/
+
+# Extract again into a fresh directory and compare it with the committed files.
+drift:
+    charon cargo --preset=aeneas --start-from crate::gate --dest-file=target/gate.llbc -- --lib
+    rm -rf target/lean-fresh
+    aeneas -backend lean target/gate.llbc -dest target/lean-fresh -subdir /Gate/Code -split-files -namespace Gate
+    diff -r -x FunsExternal.lean -x TypesExternal.lean target/lean-fresh/Gate/Code proofs/Gate/Code
+
+# Build the proofs. A warning or a sorry fails the build. Then check the theorem statements.
+prove:
+    cd proofs && lake build --wfail
+    cd proofs && ./check-statements.sh

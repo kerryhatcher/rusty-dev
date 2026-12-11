@@ -61,7 +61,7 @@ small `malloc` and `free` took 122.61 ns on musl and 10.78 ns on glibc.
 If you also publish glibc builds, set the glibc version floor explicitly.
 [`cargo-zigbuild`](https://github.com/rust-cross/cargo-zigbuild/) accepts a
 version suffix, such as `--target x86_64-unknown-linux-gnu.2.28`. This is more
-accurate than a build on an earlier runner image, as in
+accurate than a build on an earlier runner image. Refer to
 [Target platforms and libraries](releases.md#target-platforms-and-libraries).
 
 A static binary does not get distribution fixes for C libraries. Use `rustls`,
@@ -257,6 +257,24 @@ Distribution builds use their own compiler flags, not your
 versions behind. For a tool that changes quickly, tell these users to use the
 upstream archives or Homebrew.
 
+For enterprise Linux deployments, record the compiler and runtime targets
+supported by the distribution and verify them in CI. If a binary includes
+vendored or statically linked crates, record the dependency versions and who
+rebuilds affected packages when upstream ships a fix.
+
+[Ubuntu Rust packaging FAQ](https://ubuntu.com/project/docs/maintainers/niche-package-maintenance/rustc/rust-packaging-faq/) ·
+[Red Hat Rust Toolset](https://docs.redhat.com/en/documentation/red_hat_developer_tools/1/html/using_rust_1.92.0_toolset/rust-toolset)
+
+Track the exact native linkage in the shipping package. Ubuntu's MIR rules
+cover vendored crates and the treatment of bundled native sources. For a
+Fedora RPM with bundled crates, record versioned `Provides: bundled(crate(...))`
+metadata according to Fedora's packaging policy. Verify which compiler and
+toolset are supported for the specific RHEL release or image.
+
+[Ubuntu MIR Rust policy](https://ubuntu.com/project/docs/MIR/mir-rust/) ·
+[Fedora package review example](https://bugzilla.redhat.com/show_bug.cgi?format=multiple&id=2415364) ·
+[Red Hat Developer Tools](https://docs.redhat.com/en/documentation/red_hat_developer_tools/1/)
+
 Do these steps to make the source easy to package:
 
 1. Publish each crate to crates.io.
@@ -392,7 +410,7 @@ secondary channel.
    static [type2 runtime](https://github.com/AppImage/type2-runtime). This
    runtime does not need `libfuse2`.
 2. Pin a tagged release, or record the SHA-256 of the `continuous` download.
-3. Build on the earliest distribution that you support, such as Ubuntu 22.04.
+3. Build on the earliest distribution that you support, in a pinned container image of that distribution. GitHub retires the `ubuntu-22.04` runner images on 2027-04-17.
 4. Sign the AppImage with `appimagetool -s`. Add zsync update information.
 
 AppImage has no reviewed store and no OS confinement.

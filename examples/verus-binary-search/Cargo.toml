@@ -1,0 +1,20 @@
+[package]
+name = "verus-binary-search"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+description = "A binary search with a contract that Verus proves. An example for the rusty-dev guides."
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+# The version that belongs to the pinned Verus release (see versions.env).
+vstd = "=0.0.0-2026-12-06-0432"
+
+[package.metadata.verus]
+verify = true
+
+[lints.rust]
+# Verus turns on the cfg `verus_only` during verification. Refer to
+# https://verus-lang.github.io/verus/guide/cargo_verus.html.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_only)'] }

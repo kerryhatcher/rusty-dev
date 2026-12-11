@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::config::{Config, FailOn};
+use crate::gate;
 use crate::project::Project;
 use crate::report::{Gate, ProjectInfo, Report, SCHEMA_VERSION, Summary, TierScore};
 use crate::rule::{Finding, GUIDE_BASE, Outcome, Rule, Severity, Status, Tier};
@@ -17,6 +18,9 @@ pub fn evaluate(project: &Project, rules: &[Box<dyn Rule>], config: &Config) -> 
     for rule in rules {
         let types = rule.applies_to();
         if !types.is_empty() && !types.contains(&project.project_type) {
+            continue;
+        }
+        if !rule.applies(project) {
             continue;
         }
         let Some(severity) =
@@ -178,14 +182,8 @@ fn build_report(project: &Project, config: &Config, findings: Vec<Finding>) -> R
         }
     };
     let scores = [counts(Tier::L1), counts(Tier::L2), counts(Tier::L3)];
-    let mut level_reached = 0u8;
-    for s in &scores {
-        if s.passed == s.total {
-            level_reached = s.tier.number();
-        } else {
-            break;
-        }
-    }
+    let full = |s: &TierScore| gate::tier_full(s.passed, s.total);
+    let level_reached = gate::level_reached(full(&scores[0]), full(&scores[1]), full(&scores[2]));
 
     let mut summary = Summary::default();
     for f in &findings {
@@ -220,12 +218,16 @@ fn build_report(project: &Project, config: &Config, findings: Vec<Finding>) -> R
 }
 
 fn gate_for(config: &Config, summary: &Summary, level: u8) -> Gate {
-    let blocking = match config.fail_on {
-        FailOn::Never => 0,
-        FailOn::Error => summary.errors,
-        FailOn::Warn => summary.errors + summary.warnings,
+    let threshold = match config.fail_on {
+        FailOn::Never => gate::Threshold::Never,
+        FailOn::Error => gate::Threshold::Error,
+        FailOn::Warn => gate::Threshold::Warn,
     };
-    if blocking > 0 {
+    // `gate_passed` is the decision with proofs (proofs/Gate/Spec.lean). `blocking` only gives
+    // the number for the message.
+    let passed = gate::gate_passed(threshold, summary.errors, summary.warnings);
+    if !passed {
+        let blocking = gate::blocking(threshold, summary.errors, summary.warnings);
         Gate {
             passed: false,
             reason: format!(
@@ -257,6 +259,41 @@ mod tests {
     use crate::rule::{Outcome, ProjectType, Rule, Severity, Status, Tier};
     use std::fs;
     use tempfile::TempDir;
+
+    fn summary(errors: u32, warnings: u32) -> Summary {
+        Summary {
+            passed: 0,
+            failed: errors.saturating_add(warnings),
+            skipped: 0,
+            exempt: 0,
+            errors,
+            warnings,
+            infos: 0,
+        }
+    }
+
+    #[test]
+    fn gate_uses_the_proven_decision_for_every_threshold() {
+        let cases = [
+            (FailOn::Error, 0, 5, true),
+            (FailOn::Error, 1, 0, false),
+            (FailOn::Warn, 0, 1, false),
+            (FailOn::Warn, 0, 0, true),
+            (FailOn::Never, 7, 7, true),
+            // The counts that overflowed `u32` before the sum saturated.
+            (FailOn::Warn, u32::MAX, u32::MAX, false),
+            (FailOn::Error, u32::MAX, u32::MAX, false),
+            (FailOn::Never, u32::MAX, u32::MAX, true),
+        ];
+        for (fail_on, errors, warnings, expected) in cases {
+            let config = Config {
+                fail_on,
+                ..Config::default()
+            };
+            let gate = gate_for(&config, &summary(errors, warnings), 1);
+            assert_eq!(gate.passed, expected, "{fail_on:?} {errors} {warnings}");
+        }
+    }
 
     struct Stub {
         id: &'static str,
