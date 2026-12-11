@@ -25,6 +25,12 @@ pub fn rules() -> Vec<FnRule> {
             forbid_unsafe,
         ),
         FnRule::new(
+            "cargo/document-unsafe",
+            Tier::L2,
+            "scaffolding.md",
+            document_unsafe,
+        ),
+        FnRule::new(
             "cargo/clippy-lints",
             Tier::L1,
             "scaffolding.md",
@@ -230,6 +236,36 @@ fn forbid_unsafe(p: &Project) -> Outcome {
                 }
             }
             None => Err("unsafe_code lint is not set".to_string()),
+        },
+    )
+}
+
+/// When `unsafe_code = "deny"` allows `unsafe` in a reviewed module, every `unsafe` block needs a
+/// `// SAFETY:` comment. Clippy checks this with `undocumented_unsafe_blocks`.
+fn document_unsafe(p: &Project) -> Outcome {
+    each_package(
+        p,
+        "Set `undocumented_unsafe_blocks = \"deny\"` in `[lints.clippy]`, or use `unsafe_code = \"forbid\"`.",
+        |m, root| {
+            let denies_unsafe = lint_table(m, root, "rust")
+                .and_then(|t| t.get("unsafe_code"))
+                .and_then(lint_level)
+                == Some("deny");
+            if !denies_unsafe {
+                return Ok(());
+            }
+            let clippy = lint_table(m, root, "clippy");
+            let on = |name: &str| {
+                clippy
+                    .and_then(|t| t.get(name))
+                    .and_then(lint_level)
+                    .is_some_and(|l| matches!(l, "warn" | "deny" | "forbid"))
+            };
+            if on("undocumented_unsafe_blocks") || on("restriction") {
+                Ok(())
+            } else {
+                Err("unsafe_code is \"deny\", but clippy::undocumented_unsafe_blocks is not enabled".to_string())
+            }
         },
     )
 }
@@ -615,6 +651,47 @@ mod tests {
         assert!(!passes(&forbid_unsafe(&p)));
         let (_d, p) = project(&[("Cargo.toml", PKG)]);
         assert!(!passes(&forbid_unsafe(&p)));
+    }
+
+    #[test]
+    fn document_unsafe_rule() {
+        let case = |lints: &str| {
+            let (_d, p) = project(&[("Cargo.toml", &format!("{PKG}{lints}"))]);
+            document_unsafe(&p)
+        };
+        // forbid or unset: nothing to check
+        assert!(passes(&case("[lints.rust]\nunsafe_code=\"forbid\"\n")));
+        assert!(passes(&case("")));
+        // deny without the clippy lint fails
+        let out = case("[lints.rust]\nunsafe_code=\"deny\"\n");
+        assert!(failure(&out).0.contains("undocumented_unsafe_blocks"));
+        // deny with the lint at warn, deny, table form, or through restriction passes
+        for clippy in [
+            "undocumented_unsafe_blocks=\"warn\"",
+            "undocumented_unsafe_blocks=\"deny\"",
+            "undocumented_unsafe_blocks={ level=\"deny\" }",
+            "restriction={ level=\"warn\", priority=-1 }",
+        ] {
+            let lints = format!("[lints.rust]\nunsafe_code=\"deny\"\n[lints.clippy]\n{clippy}\n");
+            assert!(passes(&case(&lints)), "{clippy}");
+        }
+        // the lint set to allow does not count
+        let lints = "[lints.rust]\nunsafe_code=\"deny\"\n[lints.clippy]\nundocumented_unsafe_blocks=\"allow\"\n";
+        assert!(!passes(&case(lints)));
+    }
+
+    #[test]
+    fn document_unsafe_via_workspace_lints() {
+        let member = (
+            "a/Cargo.toml",
+            "[package]\nname=\"a\"\n[lints]\nworkspace = true\n",
+        );
+        let bad = "[workspace]\nmembers=[\"a\"]\n[workspace.lints.rust]\nunsafe_code=\"deny\"\n";
+        let (_d, p) = project(&[("Cargo.toml", bad), member]);
+        assert!(!passes(&document_unsafe(&p)));
+        let good = format!("{bad}[workspace.lints.clippy]\nundocumented_unsafe_blocks=\"deny\"\n");
+        let (_d, p) = project(&[("Cargo.toml", &good), member]);
+        assert!(passes(&document_unsafe(&p)));
     }
 
     #[test]
