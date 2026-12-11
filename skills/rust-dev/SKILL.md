@@ -133,6 +133,10 @@ bessemer --explain ci/actions-pinned      # what one rule checks, with its guide
 
 For the JSON fields, the `bessemer.toml` example, severity rules, and the CI workflow, read `references/bessemer.md`.
 
+## Design Documents
+
+Keep PRDs, RFCs, ADRs, and research in the project wiki, not in the code repository. Use the templates in `docs/templates/`, write requirements as one EARS statement with one BCP 14 keyword (SHALL, not MUST), and never change an accepted ADR (write a new one that supersedes it). For the wiki procedure, the templates, and the writing rules, read `references/design-docs.md`.
+
 ## Tool Installation
 
 Prefer prebuilt binaries via `cargo-binstall` (or `cargo install --locked` from source):

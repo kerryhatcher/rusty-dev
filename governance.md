@@ -12,8 +12,8 @@ add `GOVERNANCE.md`. Include this information.
 - Give the requirements for reviewers and maintainers. Give the procedure
   for a maintainer to move to emeritus status.
 - Select a decision procedure, for example consensus, a maintainer vote,
-  or a decision by the project lead. Record architecture decisions in
-  `docs/adr/`.
+  or a decision by the project lead. Record architecture decisions as ADRs in the
+  project wiki, or in `docs/adr/`. Refer to [Design documents](design-docs.md).
 - Set expert review requirements in `CODEOWNERS`. Include workflows, dependency
   policy, security policy, cryptography, authentication, and `unsafe` or FFI modules.
   Examples of paths are `.github/workflows/`, `deny.toml`, `supply-chain/`,
