@@ -47,6 +47,44 @@ the preconditions; a release build with `overflow-checks` off; targets other
 than x86-64 Linux. The size of the proofs here is small, because the functions
 are small. Real projects need much more proof for each line of Rust.
 
+## Review of changes
+
+`.github/CODEOWNERS` names an owner for each file that sets what the proofs
+mean: `Spec.lean`, `statements.lock`, `check-statements.sh`, `Check.lean`, the
+handwritten model files (`FunsExternal.lean`, `TypesExternal.lean`), the
+`lakefile.lean`, `lake-manifest.json` and `lean-toolchain` pins, `versions.env`,
+this file, and the verified core `src/gate.rs`. The workflow
+`.github/workflows/verify.yml` is already covered by the rule for
+`.github/workflows/`.
+
+A reviewer of a change to these files checks:
+
+1. **Statements.** Each changed theorem in `Spec.lean`: does it still say the
+   right thing in plain words? Compare it with the table above.
+2. **Preconditions.** Each new or changed hypothesis. A hypothesis is a
+   precondition that callers must meet. Find the caller (`src/engine.rs`) and
+   check that it meets the precondition.
+3. **Postconditions.** A weaker conclusion is a weaker proof, even when the
+   build passes.
+4. **Statement lock.** A change to `statements.lock` must agree with the change
+   in `Spec.lean`, and the commit message must say why. Do not accept a lock
+   update that is not in the same pull request as the change to `Spec.lean`.
+5. **Trusted assumptions.** Any new `axiom`, any change to the model files, and
+   any change to the "Trusted base" list above.
+6. **Pins.** A change to `versions.env`, the lake files, or `lean-toolchain`:
+   was the extraction run again (`just drift`) and the proofs built (`just prove`)?
+7. **Generated code.** The diff of `proofs/Gate/Code` shows what changed in the
+   extracted model.
+
+### Gap: code owner review is not required
+
+The ruleset `Protect main` does not set `require_code_owner_review`, and it
+needs zero approving reviews. `CODEOWNERS` therefore requests a review but does
+not block a merge without one. The repository has one maintainer, who is the
+code owner of every file in the list. If the project gets a second maintainer,
+turn on **Require review from Code Owners** in the ruleset and set at least
+one required approval.
+
 ## How to check
 
 Install the tools from `versions.env`, then run these commands in this

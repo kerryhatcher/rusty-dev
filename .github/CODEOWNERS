@@ -9,3 +9,19 @@
 /Cargo.lock @kerryhatcher
 /tools/bessemer/Cargo.lock @kerryhatcher
 /web/bun.lock @kerryhatcher
+
+# Bessemer proof contracts (formal-verification.md, "Statements that a person
+# must review"). A change to a theorem statement, an assumption, a pin, or the
+# verified core needs a review by a person.
+/tools/bessemer/proofs/Gate/Spec.lean @kerryhatcher
+/tools/bessemer/proofs/statements.lock @kerryhatcher
+/tools/bessemer/proofs/check-statements.sh @kerryhatcher
+/tools/bessemer/proofs/Check.lean @kerryhatcher
+/tools/bessemer/proofs/Gate/Code/FunsExternal.lean @kerryhatcher
+/tools/bessemer/proofs/Gate/Code/TypesExternal.lean @kerryhatcher
+/tools/bessemer/proofs/lakefile.lean @kerryhatcher
+/tools/bessemer/proofs/lake-manifest.json @kerryhatcher
+/tools/bessemer/proofs/lean-toolchain @kerryhatcher
+/tools/bessemer/versions.env @kerryhatcher
+/tools/bessemer/VERIFICATION.md @kerryhatcher
+/tools/bessemer/src/gate.rs @kerryhatcher
