@@ -488,7 +488,8 @@ No other code is verified.
 | Theorem | In plain words | Preconditions |
 |---------|----------------|---------------|
 | `Gate.level_reached_spec` | The level is at most 3 and level n needs tiers 1 to n to pass. | None |
-| `Gate.blocking_warn` | With `fail-on = warn`, the count is errors plus warnings. | `errors + warnings <= U32.max` |
+| `Gate.blocking_warn` | With `fail-on = warn`, the count is errors plus warnings, capped at `u32::MAX`. | None |
+| `Parser.read_len` | The returned length is at most the length of the buffer. | `buf.len() <= U32.max` |
 
 ## Trusted base
 
