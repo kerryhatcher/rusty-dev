@@ -32,6 +32,7 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 - [Rust tools and utilities](tools.md) — Categorized directory of Rust CLI tools, VCS, editors, web servers, and toolchain utilities
 - [Security policy](security-policy.md) — Private vulnerability reports, response times, and RustSec advisories
 - [Project governance](governance.md) — Roles, licenses, repository rules, and the code of conduct
+- [Design documents](design-docs.md) — PRDs, RFCs, and ADRs in the wiki, templates, requirement syntax, and agent instructions
 
 ### Application guides
 
