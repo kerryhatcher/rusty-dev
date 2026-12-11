@@ -11,6 +11,8 @@ metadata:
 
 Build type-safe, compact, and secure browser frontends compiled from Rust to WebAssembly. Pair with `rust-dev` for general Cargo, lint, MSRV, testing, and supply-chain standards (and `rust-web-api` when sharing types with a Rust backend).
 
+The full guide is [web-ui-wasm.md](https://github.com/kerryhatcher/rusty-dev/blob/main/web-ui-wasm.md). It has more detail than this skill. Installed skills cannot read the repository files, so use the link.
+
 ## Framework Selection & Shared Workspace Architecture
 
 | Framework | Reactivity model | Build tool | Best fit |

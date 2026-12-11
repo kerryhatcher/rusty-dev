@@ -11,6 +11,8 @@ metadata:
 
 Build fast, scriptable, cross-platform Rust command-line (CLI) and terminal user interface (TUI) programs. Pair with `rust-dev` for general Cargo, lint, MSRV, testing, and supply-chain standards.
 
+The full guide is [cli-tui.md](https://github.com/kerryhatcher/rusty-dev/blob/main/cli-tui.md). It has more detail than this skill. Installed skills cannot read the repository files, so use the link.
+
 ## Recommended Crate Stack
 
 Prefer pure-Rust crates that run identically on Linux, macOS, and Windows:
