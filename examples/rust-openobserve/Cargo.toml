@@ -1,0 +1,24 @@
+[package]
+name = "rust-openobserve-example"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+description = "Export Rust traces, metrics, and logs to OpenObserve using OTLP"
+license = "MIT"
+repository = "https://github.com/kerryhatcher/rusty-dev"
+readme = "README.md"
+
+[dependencies]
+axum = "0.8"
+opentelemetry = "0.33"
+opentelemetry-appender-tracing = "0.33"
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "reqwest-rustls", "trace", "metrics", "logs"] }
+opentelemetry_sdk = "0.33"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+tracing = "0.1"
+tracing-opentelemetry = "0.34"
+tracing-subscriber = "0.3"
+
+[lints.rust]
+unsafe_code = "forbid"
