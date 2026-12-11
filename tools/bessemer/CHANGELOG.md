@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2](https://github.com/kerryhatcher/rusty-dev/compare/bessemer-v0.1.1...bessemer-v0.1.2) - 2026-12-11
+
+### Fixed
+
+- *(bessemer)* add cargo binstall metadata for the dist archives ([#147](https://github.com/kerryhatcher/rusty-dev/pull/147))
+- *(bessemer)* add the dist build profile ([#144](https://github.com/kerryhatcher/rusty-dev/pull/144))
+
 ## [0.1.1](https://github.com/kerryhatcher/rusty-dev/compare/bessemer-v0.1.0...bessemer-v0.1.1) - 2026-12-11
 
 ### Added
