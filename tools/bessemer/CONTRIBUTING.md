@@ -36,6 +36,13 @@ cargo test --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
 ```
 
+To run all checks with one command (`just ci`), install `just` and
+`cargo-nextest`:
+
+```bash
+cargo install --locked just cargo-nextest
+```
+
 CI also runs the tests on the MSRV. To do the same on your machine:
 
 ```bash

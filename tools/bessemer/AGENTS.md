@@ -6,6 +6,9 @@ meet those guides too. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## Checks
 
+Install the tools first: `cargo install --locked just cargo-nextest`. The MSRV
+check also needs `rustup toolchain install 1.96 --profile minimal`.
+
 - Run `just ci` before you push. It runs format, clippy (`-D warnings`),
   rustdoc (`-D warnings`), tests with `cargo nextest`, and the tests on the MSRV.
 - Run `cargo run --locked -- --format markdown` in this folder. The crate must
