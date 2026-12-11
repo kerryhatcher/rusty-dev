@@ -1,0 +1,25 @@
+# Recipes for the Verus example. Install the tools from versions.env first.
+# `cargo verus` and `verus` must be on the PATH (they are in the Verus release).
+
+default:
+    @just --list
+
+# Check everything that CI checks.
+ci: verify no-cheating negative test
+
+# Prove the contract. Verus also checks vstd on the first run.
+verify:
+    cargo verus verify --locked
+
+# Prove the contract again and reject assume, admit, and external_body in this crate.
+# `focus` skips the dependencies, because vstd uses these items.
+no-cheating:
+    cargo verus focus --locked -- --no-cheating
+
+# Check that wrong code fails.
+negative:
+    ./negative/check.sh
+
+# Run the ordinary tests on the same source.
+test:
+    cargo test --locked

@@ -25,3 +25,11 @@
 /tools/bessemer/versions.env @kerryhatcher
 /tools/bessemer/VERIFICATION.md @kerryhatcher
 /tools/bessemer/src/gate.rs @kerryhatcher
+
+# Verus example: the contract, the pins, the negative checks, and the trust statement.
+/examples/verus-binary-search/src/ @kerryhatcher
+/examples/verus-binary-search/negative/ @kerryhatcher
+/examples/verus-binary-search/versions.env @kerryhatcher
+/examples/verus-binary-search/VERIFICATION.md @kerryhatcher
+/examples/verus-binary-search/Cargo.toml @kerryhatcher
+/examples/verus-binary-search/Cargo.lock @kerryhatcher
