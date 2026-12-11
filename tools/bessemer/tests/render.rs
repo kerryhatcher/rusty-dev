@@ -103,7 +103,18 @@ fn sarif_locations() {
 
 #[test]
 fn sarif_snapshot() {
-    insta::assert_snapshot!(render(&common::sample_report(), Format::Sarif, false).unwrap());
+    // The tool version changes with each release. Keep it out of the snapshot. Only the
+    // driver version changes: the SARIF schema and format version stay.
+    let mut value: serde_json::Value =
+        serde_json::from_str(&render(&common::sample_report(), Format::Sarif, false).unwrap())
+            .unwrap();
+    assert_eq!(
+        value["runs"][0]["tool"]["driver"]["version"],
+        env!("CARGO_PKG_VERSION")
+    );
+    value["runs"][0]["tool"]["driver"]["version"] = "[version]".into();
+    let sarif = serde_json::to_string_pretty(&value).unwrap();
+    insta::assert_snapshot!(sarif);
 }
 
 #[test]
