@@ -374,10 +374,12 @@ that could not be read are not listed here. Refer to
   safety-relevant, real-time embedded systems. Refer to the
   [AUTOSAR Adaptive Platform](https://www.autosar.org/standards/adaptive-platform).
 - **ARINC 653.** SAE lists "Avionics Application Software Standard Interface,
-  Part 1, Required Services" (ARINC 653P1-6, December 16, 2024). The ARINC 653
-  family defines the application interface for partitioned avionics operating
-  systems. The other parts and their current revisions are not checked here.
-  Get the documents from SAE.
+  Part 1, Required Services" (ARINC 653P1-6, published December 16, 2024,
+  status Current) on
+  [SAE Mobilus](https://saemobilus.sae.org/standards/arinc653p1-6-653p1-6-avionics-application-software-standard-interface-part-1-required-services).
+  The ARINC 653 family defines the application interface for partitioned
+  avionics operating systems. The other parts and their current revisions are
+  not checked here. Get the documents from SAE.
 - **Filesystem and configuration conventions.** The Filesystem Hierarchy
   Standard 3.0 (PDF publication date March 19, 2015; the Linux Foundation index
   page says June 3, 2015) is at
