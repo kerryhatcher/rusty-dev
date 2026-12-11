@@ -3,7 +3,7 @@ default:
     @just --list
 
 # Run every quality check. `just ci` does not run extract, drift or prove.
-ci: fmt lint doc test msrv audit deny vet
+ci: fmt lint doc test msrv audit deny vet coverage
 
 audit:
     cargo audit
@@ -26,6 +26,15 @@ doc:
 test:
     cargo nextest run --all-features --locked
     cargo test --doc --all-features --locked
+
+# Measure coverage. This does not include doctests (refer to testing.md).
+coverage:
+    cargo llvm-cov nextest --all-features --locked
+
+# Test the tests: change the code and check that the tests detect it. This is slow.
+# Use `just mutants --in-diff changes.diff` for one change.
+mutants *args:
+    cargo mutants {{args}}
 
 # Test on the minimum supported Rust version. Keep it equal to `rust-version` in Cargo.toml.
 msrv:

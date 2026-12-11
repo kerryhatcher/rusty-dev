@@ -115,4 +115,61 @@ mod tests {
         assert!(!gate_passed(Threshold::Warn, 0, 1));
         assert!(gate_passed(Threshold::Never, 5, 5));
     }
+    mod properties {
+        use super::super::*;
+        use proptest::prelude::*;
+
+        fn threshold() -> impl Strategy<Value = Threshold> {
+            prop_oneof![
+                Just(Threshold::Error),
+                Just(Threshold::Warn),
+                Just(Threshold::Never)
+            ]
+        }
+
+        // The counts stay below half of `u32::MAX`, so that the sum cannot overflow.
+        // The Lean proofs assume that the sum does not overflow (proofs/Gate/Spec.lean,
+        // VERIFICATION.md). Release builds check for overflow.
+        const MAX: u32 = u32::MAX / 2;
+
+        proptest! {
+            #[test]
+            fn blocking_never_exceeds_the_findings(t in threshold(), e in 0..=MAX, w in 0..=MAX) {
+                prop_assert!(blocking(t, e, w) <= e + w);
+            }
+
+            #[test]
+            fn gate_passes_exactly_when_nothing_blocks(t in threshold(), e in 0..=MAX, w in 0..=MAX) {
+                prop_assert_eq!(gate_passed(t, e, w), blocking(t, e, w) == 0);
+            }
+
+            #[test]
+            fn never_always_passes(e in 0..=MAX, w in 0..=MAX) {
+                prop_assert!(gate_passed(Threshold::Never, e, w));
+            }
+
+            #[test]
+            fn more_findings_never_make_the_gate_pass(
+                t in threshold(), e in 0..=MAX / 2, w in 0..=MAX / 2, de in 0..=MAX / 2, dw in 0..=MAX / 2,
+            ) {
+                prop_assert!(blocking(t, e, w) <= blocking(t, e + de, w + dw));
+            }
+
+            #[test]
+            fn level_matches_the_full_tiers(l1: bool, l2: bool, l3: bool) {
+                let level = level_reached(l1, l2, l3);
+                prop_assert!(level <= 3);
+                prop_assert!(level < 1 || l1);
+                prop_assert!(level < 2 || (l1 && l2));
+                prop_assert!(level < 3 || (l1 && l2 && l3));
+                // Reaching a level is maximal: no higher level has all its tiers full.
+                prop_assert!(level == 3 || !(l1 && l2 && l3));
+            }
+
+            #[test]
+            fn a_tier_is_full_only_when_every_rule_passes(passed in 0u32.., total in 0u32..) {
+                prop_assert_eq!(tier_full(passed, total), passed == total);
+            }
+        }
+    }
 }
