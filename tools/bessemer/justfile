@@ -3,7 +3,16 @@ default:
     @just --list
 
 # Run every quality check. `just ci` does not run extract, drift or prove.
-ci: fmt lint doc test msrv
+ci: fmt lint doc test msrv audit deny vet
+
+audit:
+    cargo audit
+
+deny:
+    cargo deny check
+
+vet:
+    cargo vet --locked
 
 fmt:
     cargo fmt --check

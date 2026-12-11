@@ -1,0 +1,77 @@
+# Dependency policy, following supply-chain.md in rusty-dev.
+# Needs cargo-deny 0.22.1 or later.
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+all-features = true
+
+[output]
+feature-depth = 1
+
+[advisories]
+unmaintained = "workspace"
+unsound = "all"
+yanked = "deny"
+patched = "deny"
+ignore-expiry = "P90D"
+ignore = []
+
+[licenses]
+confidence-threshold = 0.93
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Unicode-3.0",
+    "Zlib", # foldhash
+]
+
+[licenses.private]
+ignore = false
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+deny = [
+    { crate = "openssl-sys", use-instead = "rustls" },
+]
+
+[bans.build]
+executables = "deny"
+# Reviewed build scripts: C bindings and compile-time feature detection.
+allow-build-scripts = [
+    { name = "assert_cmd" },
+    { name = "crossbeam-deque" },
+    { name = "crossbeam-epoch" },
+    { name = "crossbeam-utils" },
+    { name = "getrandom" },
+    { name = "libc" },
+    { name = "num-traits" },
+    { name = "proc-macro2" },
+    { name = "quote" },
+    { name = "rustix" },
+    { name = "serde" },
+    { name = "serde_core" },
+    { name = "serde_json" },
+    { name = "thiserror" },
+    { name = "zmij" },
+]
+
+[bans.std-replacements]
+scope = "workspace"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[sources.allow-org]
+github = []
+gitlab = []
+bitbucket = []

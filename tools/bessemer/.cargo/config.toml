@@ -1,0 +1,4 @@
+# Do not select a crate version that is newer than 7 days, so that reviewers
+# have time to find a malicious release. Refer to dependencies.md in rusty-dev.
+[registry]
+global-min-publish-age = "7 days"
