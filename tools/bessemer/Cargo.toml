@@ -20,6 +20,16 @@ overflow-checks = true
 inherits = "release"
 lto = "thin"
 
+# `cargo binstall bessemer` downloads the archive that `dist` builds. The tag is `bessemer-v<version>`
+# and the archive is `bessemer-<target>.tar.xz` (`.zip` on Windows) with a folder of the same name.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/bessemer-v{ version }/{ name }-{ target }{ archive-suffix }"
+bin-dir = "{ name }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "txz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
 [lints.rust]
 unsafe_code = "forbid"
 
