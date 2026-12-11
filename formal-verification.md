@@ -34,7 +34,7 @@ guide.
 
 | Tool | What it does | Status on 2026-12-10 |
 |------|--------------|----------------------|
-| [Verus](https://github.com/verus-lang/verus) | Proves that executable Rust meets its specifications. It uses an SMT solver. | Active. The README says that features can be broken. |
+| [Verus](https://github.com/verus-lang/verus) | Proves that executable Rust meets its specifications. It uses an SMT solver. Refer to [Verus](#verus). | Active. The README says that features can be broken. |
 | [Creusot](https://github.com/creusot-rs/creusot) | Deductive verifier. It translates to Coma, the Why3 intermediate language. | Active. Release v0.16.0. |
 | [Prusti](https://github.com/prusti/prusti) | Verifier that uses Viper. | The README calls it a prototype. |
 | [Flux](https://github.com/flux-rs/flux) | Refinement type checker for Rust. | Nightly builds only. |
@@ -471,6 +471,189 @@ Rules for an agent:
 The Aeneas repository has agent documents in `documentation/skills/`
 (Apache-2.0). Link to them. They change with each nightly.
 
+## Verus
+
+Verus is the other route to a proof for all inputs. You write the
+specification and the proof in annotations inside the Rust code. An SMT solver
+(Z3) checks them. Use it instead of the Lean route when the code needs
+`unsafe`, mutable state, or other Rust that Aeneas does not extract, or when you
+prefer to keep the proof in the same file as the code. The cost is that the
+trusted base is different (see below), and that the solver can fail on a
+property that is true.
+
+> The commands in this section were run on 2026-12-11 with Verus
+> `0.2026.12.06.d8ac11a` (Z3 4.16.0, Rust 1.100.1). The README of Verus says
+> that features can be broken or missing. The tested example is in
+> [`examples/verus-binary-search`](https://github.com/kerryhatcher/rusty-dev/tree/main/examples/verus-binary-search).
+
+### Install and pin
+
+Download the release asset for your platform from the
+[Verus releases](https://github.com/verus-lang/verus/releases). The asset
+contains `verus`, `cargo-verus`, and its own Z3. Check the sha256 of the file
+that you download. Verus links to one Rust version. The `version.json` file in
+the release names it. Install that toolchain with
+`rustup toolchain install <version> --profile minimal`.
+
+Pin four items in a `versions.env` file, and change them together:
+
+- the release tag and the asset name,
+- the sha256 of the asset,
+- the Rust version from `version.json`,
+- the `vstd` version in `Cargo.toml`, with `=` (for example
+  `vstd = "=0.0.0-2026-12-06-0432"`). `cargo verus new` writes the right value.
+
+Do not use Dependabot or a version range for these. A `vstd` that does not
+match the Verus binary fails to build.
+
+### Project setup
+
+Use `cargo verus new --lib <name>` for a new crate. For an existing crate, run
+`cargo add vstd` and add this to `Cargo.toml`:
+
+```toml
+[package.metadata.verus]
+verify = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_only)'] }
+```
+
+In a workspace, put the lint under `[workspace.lints.rust]` and set
+`workspace = true` in each member. Write the Verus code inside the `verus!`
+macro, after `use vstd::prelude::*;`. A normal `cargo build` and `cargo test`
+still work on the same source. They remove the proof code.
+
+### Commands
+
+| Command | What it does |
+|---------|--------------|
+| `cargo verus verify --locked` | Proves all crates that have `verify = true`, and their dependencies (`vstd` too). |
+| `cargo verus focus --locked` | The same, but only for your crates. It keeps its output apart from `verify`. |
+| `cargo verus focus --locked -- --no-cheating` | Also rejects trusted assumptions in your crates (see below). |
+| `verus file.rs` | Proves one file. Use it for small checks and negative tests. |
+
+Arguments before `--` go to Cargo. Arguments after `--` go to every `verus`
+call. Do not put `--no-cheating` on `cargo verus verify`: it also reaches
+`vstd`, which uses assumptions, and Verus rejects the run.
+
+### What a contract looks like
+
+```rust
+verus! {
+pub fn binary_search(v: &[u64], key: u64) -> (r: Option<usize>)
+    requires sorted(v@),
+    ensures match r {
+        Some(i) => i < v.len() && v[i as int] == key,
+        None => forall|i: int| 0 <= i < v.len() ==> v[i] != key,
+    },
+{ /* loop with invariant and decreases */ }
+}
+```
+
+- `requires` is the precondition. It is an obligation of the caller, and a
+  person must review it, as for a Lean theorem.
+- `ensures` is the postcondition. State both outcomes. A contract that says
+  only "if `Some(i)`, then `v[i] == key`" accepts a function that always
+  returns `None`.
+- A loop needs an `invariant` and a `decreases` measure. The invariant is the
+  hard part, as in the Lean route.
+- Verus also checks overflow and indexing for input that meets `requires`.
+
+### Trusted base
+
+Verus has its own trusted base. List it in `VERIFICATION.md`.
+
+- Verus, Z3, and the Rust compiler that Verus links to.
+- `vstd`: its specifications of the standard library are trusted.
+- Your `requires` and `ensures` clauses.
+- Every assumption that you add: `assume`, `admit`, `#[verifier::external_body]`,
+  `assume_specification`, `#[verifier::external_fn_specification]`, and the
+  other items that the
+  [Verus guide](https://verus-lang.github.io/verus/guide/tcb.html) lists.
+
+Run Verus with `--no-cheating`. It rejects these items unless the code is
+marked `#[verus::trusted]`. Put each assumption in a small trusted module, and
+list that module in `VERIFICATION.md` and in `CODEOWNERS`. A trusted module must
+not refer to untrusted code in the same crate. `#[verifier::external]` is not
+rejected, because on its own it adds no assumption. Verus rejects a call from
+verified code to an external function.
+
+### Check that wrong code fails
+
+A green run does not show that the check can fail. Keep two negative tests, as
+the example does:
+
+- A function with the real contract and a body that cheats (always `None`). The
+  run must fail with `postcondition not satisfied`.
+- A file that uses `assume(false)`. It must pass by default and fail with
+  `--no-cheating`.
+
+Check the failure message in the test. A file that fails for another reason
+(a syntax error) must not count as a pass.
+
+### CI
+
+Run these steps, in this order, in a path-filtered job. Use a pinned action by
+commit SHA, as in the other guides.
+
+1. Install the Rust version from `versions.env`.
+2. Download the release asset, check its sha256, and add it to `PATH`.
+3. `cargo verus verify --locked`.
+4. `cargo verus focus --locked -- --no-cheating`.
+5. The negative tests.
+6. `cargo test --locked` on the same source.
+
+The example workflow is `.github/workflows/verus.yml`.
+
+### AI agents and Verus
+
+The Verus guide ([Using LLMs to help write Verus proofs](https://verus-lang.github.io/verus/guide/llmforverusproof.html))
+recommends a coding agent that can run Verus and see the full error output, the
+`vstd` source for reference, and a cheat checker. It lists the typical cheats:
+`assume` or `admit`, an added `external_body`, an added `axiom`, a changed
+specification, and changed executable code.
+
+Rules for an agent (the same intent as the Lean rules above):
+
+- Give it the file and the contract. It must not change `requires`, `ensures`,
+  or the executable code.
+- It must not add `assume`, `admit`, `external_body`, or `axiom`. Run
+  `--no-cheating` and review the diff of the contract.
+- If the proof does not work, it reports the error and says whether the
+  contract looks false. It does not weaken the contract.
+- It must not change a pin.
+
+`--no-cheating` catches the first three cheats only. A person must review the
+diff of the specification and of the code.
+
+### Systems that use Verus
+
+These projects show what a Verus proof covers in practice. Read each README or
+paper for the exact claims. This guide did not check them.
+
+- [Verdict](https://github.com/secure-foundations/verdict): X.509 certificate
+  validation (USENIX Security 2025).
+- [Vest](https://github.com/secure-foundations/vest): verified parsers and
+  serializers for binary formats.
+- [Verified storage](https://github.com/microsoft/verified-storage): a
+  persistent-memory log and key-value store, with crash consistency (OSDI 2025).
+- [Anvil](https://github.com/anvil-verifier/anvil): Kubernetes controllers that
+  are verified for a liveness property.
+
+### Lean or Verus
+
+| | Lean with Aeneas | Verus |
+|---|------------------|-------|
+| Proof written in | Lean, in separate files | Rust annotations, in the same file |
+| Checked by | The Lean kernel | An SMT solver (Z3) |
+| Trusted base | Lean kernel, Charon, Aeneas, its model of the standard library | Verus, Z3, `vstd`, and your assumptions |
+| Rust that it accepts | The extracted subset of safe Rust | A subset of Rust, with some `unsafe` support |
+| A proof can fail because | The proof is wrong or missing | The solver times out, even when the property is true |
+
+The two routes do not exclude each other. Do not prove one function twice. Pick
+one route for each function and state it in `VERIFICATION.md`.
+
 ## `VERIFICATION.md`
 
 Put this file in the repository root. It tells a reader what the proof gives.
@@ -567,4 +750,6 @@ the control works.
   (SymCrypt)
 - [Kani](https://model-checking.github.io/kani/) and
   [Miri](https://github.com/rust-lang/miri)
+- [Verus guide](https://verus-lang.github.io/verus/guide/) and its
+  [Cargo integration](https://verus-lang.github.io/verus/guide/cargo_verus.html)
 - [Testing strategy](testing.md) and [Secure development lifecycle](secure-development.md)

@@ -1,6 +1,6 @@
 ---
 name: rust-formal-verification
-description: Optional formal verification of a small safe Rust core with Charon, Aeneas, and Lean 4. Use when deciding whether a function needs a proof (assurance ladder from proptest to Miri, Kani, and Lean), writing a verified-core crate, extracting Rust to Lean, writing or repairing Lean proofs with step, step*, and scalar_tac, setting up drift and proof CI jobs, or reviewing theorem statements, preconditions, and axioms.
+description: Optional formal verification of a small Rust core with Charon, Aeneas, and Lean 4, or with Verus contracts. Use when deciding whether a function needs a proof (assurance ladder from proptest to Miri, Kani, and Lean), writing a verified-core crate, extracting Rust to Lean, writing or repairing Lean proofs with step, step*, and scalar_tac, setting up drift and proof CI jobs, or reviewing theorem statements, preconditions, and axioms.
 license: MIT
 metadata:
   author: kerryhatcher
@@ -54,6 +54,22 @@ The project `justfile` should have `extract`, `drift`, and `prove` recipes. `jus
 5. Build with `lake build --wfail` until it passes.
 
 The Aeneas repository has agent documents in `documentation/skills/` (Apache-2.0): `aeneas-tactics-quickref`, `proof-patterns`, and others. Link to them. They change with each nightly, so check that they match the pinned tag. `lean-lsp-mcp` is optional for small proofs and useful for long ones.
+
+## Verus (alternative route)
+
+Verus proves a contract (`requires`, `ensures`, loop `invariant`, `decreases`) that sits in the Rust source, with an SMT solver (Z3). The guide section [Verus](https://github.com/kerryhatcher/rusty-dev/blob/main/formal-verification.md#verus) and the tested example `examples/verus-binary-search` have the details. Pick one route for each function.
+
+```bash
+cargo verus verify --locked                      # prove, vstd included
+cargo verus focus --locked -- --no-cheating      # prove, reject assume/admit/external_body in this crate
+verus negative/always_none.rs                    # a negative test: must fail
+```
+
+- Read `versions.env` for the pins: Verus release and sha256, Rust version, and the `vstd` version in `Cargo.toml`. Change them together, and only when the user asks.
+- Do not put `--no-cheating` on `cargo verus verify`. It reaches `vstd` and fails.
+- Never add `assume`, `admit`, `#[verifier::external_body]`, `assume_specification`, or an `axiom`. Never edit `requires`, `ensures`, or the executable code to make a proof pass. If the proof does not work, report the Verus error and say whether the contract looks false. `--no-cheating` does not catch a weakened contract, so a person reviews that diff.
+- State both outcomes in `ensures` (for example `Some` and `None`). Keep a negative test that shows a cheating body fails, and check its error message.
+- A person reviews `requires`, `ensures`, the trusted modules, and the pins. List the trusted base in `VERIFICATION.md`: Verus, Z3, the Rust compiler, `vstd`, and every assumption.
 
 ## Guard rules
 
