@@ -19,6 +19,9 @@ guides as examples. Do a compliance assessment for the applicable requirements.
 - [Project configuration](scaffolding.md) — Cargo metadata, Rust edition, toolchain, and lints
 - [Code quality checks](code-quality.md) — Format, lint, documentation, and API compatibility checks
 - [Testing strategy](testing.md) — Test types, test tools, and tests for `unsafe` code
+- [Rust performance](performance.md) — Measure CPU, memory, contention, and I/O
+- [Observability](observability.md) — OpenTelemetry instrumentation and export validation
+- [Rust migrations](rust-migrations.md) — Compare legacy and Rust implementations and plan rollout
 - [Formal verification](formal-verification.md) — Optional proofs for a small safe core with Charon, Aeneas, and Lean 4
 - [Supply chain security](supply-chain.md) — Dependency checks with `cargo-deny`, `cargo-vet`, and `cargo-audit`
 - [Security scanning](security-scanning.md) — Scans for secrets, vulnerabilities, workflow errors, and `unsafe` code

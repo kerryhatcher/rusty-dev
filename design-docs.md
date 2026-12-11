@@ -199,6 +199,9 @@ reviewers one place to check a design.
 - [ ] Requirements use EARS, one BCP 14 keyword, and an identifier that does not change.
 - [ ] The pull request template or `AGENTS.md` asks for a `## Wiki changes` section.
 
+For a port or component replacement, record the rollout, compatibility checks,
+and rollback criteria in the RFC. See [Migrating Existing Applications to Rust](rust-migrations.md).
+
 ## Further reading
 
 - [MADR](https://adr.github.io/madr/)

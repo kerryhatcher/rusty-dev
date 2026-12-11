@@ -180,6 +180,9 @@ crate and workspace `.sqlx` directories. The `query*()` functions now accept
 Refer to [Secure development lifecycle](secure-development.md) for threat models
 and security verification.
 
+See [OpenTelemetry for Rust Services](observability.md) for signal setup,
+export failure tests, and instrumentation measurements.
+
 ## Testing web APIs
 
 Test HTTP routers directly in memory without opening a network socket.
