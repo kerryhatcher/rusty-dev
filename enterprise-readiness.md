@@ -200,7 +200,13 @@ Keep records that link the repository controls to the applicable frameworks.
   exist, so read the consolidated text. In the United States, NIAP publishes
   the "Protection Profile for General Purpose Operating Systems", version 4.3
   (2022-09-27), which describes the security functions of operating systems in
-  Common Criteria terms.
+  Common Criteria terms. NIAP also published the "Protection Profile for
+  Separation Kernels in Environments Requiring High Robustness" (SKPP, version
+  1.03, dated 2007-06-29) for separation kernels and hypervisors. NIAP lists a
+  sunset date of 2011-09-01 for it, so treat it as history, not an active
+  evaluation route. The catalogue entry is on
+  [NIAP](https://www.niap-ccevs.org/protectionprofiles/65) and a copy is in
+  [docs/sources](docs/sources/niap-skpp-hr-v1.03-2007-06-29.pdf).
 - **Automotive and avionics security.** ISO/SAE 21434, "Road Vehicles -
   Cybersecurity Engineering", was issued on 2021-08-31 and SAE lists it as
   current (DOI 10.4271/ISO/SAE21434). EUROCAE ED-202B, "Airworthiness
