@@ -139,7 +139,9 @@ vet:
 geiger:
     -cargo geiger
 
-# Run full check suite; stops on first failure.
+# Run full check suite; stops on first failure. `msrv` runs `cargo msrv verify`, which
+# installs old toolchains and is slow on the first run; CI has its own msrv job, so drop
+# `msrv` from this list if you want a fast local run.
 ci: fmt lint doc test audit msrv deny trivy zizmor vet geiger
 ```
 

@@ -174,7 +174,7 @@ fail-on = "error"         # "error", "warn", or "never"
 
 By default, a rule at or below `target-level` has severity `error`, and a rule above it has severity `info`: it shows in the report but does not fail the check. A `[rules]` entry replaces that default in either direction. With `fail-on = "error"`, a rule that you set to `warn` or `off` does not fail the gate.
 
-Add it as a CI job. Do not pass `--target-level` in CI: a command-line value replaces the level in `bessemer.toml`. The job must check out the repository first, because `bessemer` reads the files in the working folder. Run it from the repository root, because SARIF paths are relative to the folder that you check. Keep `permissions: contents: read` at the top of the workflow (the `ci/permissions-read` rule reads only top-level permissions) and give the job `security-events: write`. Add `actions: read` for a private repository. The repository must have code scanning enabled. Replace each `<full commit SHA>` with the full commit SHA of the release that you choose, because the `ci/actions-pinned` rule fails on a tag. Save the reports so that people and agents can read them:
+Add it as a CI job. Do not pass `--target-level` in CI: a command-line value replaces the level in `bessemer.toml`. The job must check out the repository first, because `bessemer` reads the files in the working folder. Run it from the repository root, because SARIF paths are relative to the folder that you check. Keep `permissions: contents: read` at the top of the workflow (the `ci/permissions-read` rule reads only top-level permissions) and give the job `security-events: write`. Add `actions: read` for a private repository. The repository must have code scanning enabled. Pin each action to a full commit SHA, because the `ci/actions-pinned` rule fails on a tag. Check for newer releases and update the SHAs when you copy the job. Save the reports so that people and agents can read them:
 
 ```yaml
 # .github/workflows/maturity.yml
@@ -204,11 +204,11 @@ jobs:
           toolchain: stable
       - run: cargo install bessemer --locked
       - run: bessemer --format sarif -o bessemer.sarif -o bessemer.md
-      - uses: github/codeql-action/upload-sarif@<full commit SHA>
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         if: always() && github.event_name != 'merge_group'   # the pull request run already uploaded it
         with:
           sarif_file: bessemer.sarif
-      - uses: actions/upload-artifact@<full commit SHA>
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: bessemer-report

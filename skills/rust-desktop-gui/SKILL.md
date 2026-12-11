@@ -11,6 +11,8 @@ metadata:
 
 Build responsive, secure, accessible, and properly signed cross-platform desktop applications in Rust. Pair with `rust-dev` for general Cargo, lint, MSRV, testing, and supply-chain standards.
 
+The full guide is [desktop-gui.md](https://github.com/kerryhatcher/rusty-dev/blob/main/desktop-gui.md). It has more detail than this skill. Installed skills cannot read the repository files, so use the link.
+
 ## Framework Selection
 
 Evaluate platform targets, licensing (verify with `cargo-deny`), and accessibility before scaffolding:

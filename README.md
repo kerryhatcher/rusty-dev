@@ -53,6 +53,14 @@ npx skills add kerryhatcher/rusty-dev
 npx skills add kerryhatcher/rusty-dev --skill rust-dev --skill rust-embedded
 ```
 
+List the skills without installing them, or install one without prompts for one agent
+in your user directory:
+
+```bash
+npx skills add kerryhatcher/rusty-dev --list
+npx skills add kerryhatcher/rusty-dev --skill rust-dev -a claude-code -g -y
+```
+
 The repository includes skills for general Rust projects, CLI and TUI apps,
 desktop GUIs, WebAssembly UIs, web APIs, embedded firmware, and optional formal
 verification. The CLI and TUI

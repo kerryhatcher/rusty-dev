@@ -11,6 +11,8 @@ metadata:
 
 Build predictable, low-latency, observable, and hardened HTTP API services in Rust. Pair with `rust-dev` for general Cargo, lint, MSRV, testing, and supply-chain standards.
 
+The full guide is [web-api.md](https://github.com/kerryhatcher/rusty-dev/blob/main/web-api.md). It has more detail than this skill. Installed skills cannot read the repository files, so use the link.
+
 ## Recommended Crate Stack
 
 Standardize on `tokio` and pure-Rust TLS (`rustls`):
