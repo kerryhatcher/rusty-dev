@@ -252,6 +252,18 @@ Bessemer checks for a dev-dependency with `testing/property-tests` (L3).
 
 Bessemer checks mutation testing with `testing/mutation` (L3).
 
+## API contracts and migration comparisons
+
+Turn each precondition into an assertion. For a parse API that accepts up to
+64 KiB, test one byte below the limit, at the limit, and one byte over it.
+Assert the returned error variant and that rejection leaves state intact.
+When a production input exposes a defect, reduce it to the smallest input
+that still fails and run the regression against the fixed build. For a port,
+run the same inputs against both versions as described in the
+[migration guide](rust-migrations.md#validate-the-migration).
+
+[RustGTC](https://doi.org/10.1145/3832783.3837531) · [RICE](https://doi.org/10.1145/3832277)
+
 ## Regression tests
 
 1. Write a regression test that detects the defect.

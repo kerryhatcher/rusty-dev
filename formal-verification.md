@@ -755,6 +755,19 @@ the evidence that the proof obligations passed.
 - [ ] `VERIFICATION.md` lists the theorems, the preconditions, the axioms, and
       what is out of scope.
 
+## Choosing an invariant to prove
+
+For an allocator, start with the invariant that successful allocations never
+overlap currently live allocations. State the memory model, input bounds,
+and assumptions about foreign calls. Use integration tests for allocator
+initialization and interaction with callers. When porting a verified C
+component, carry its preconditions and postconditions into the new proof and
+review any intentional contract changes. VerusBelt covers a subset of Verus.
+The RefinedRust case study verifies selected subsystems of a security monitor,
+including its page allocator.
+
+[VerusBelt](https://doi.org/10.1145/3808325) · [RefinedRust](https://doi.org/10.1145/3839484) · [C2VR](https://doi.org/10.1016/j.scico.2026.103535)
+
 ## Further reading
 
 - [Aeneas](https://github.com/AeneasVerif/aeneas) and its `documentation/`
