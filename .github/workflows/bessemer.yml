@@ -12,6 +12,10 @@ on:
       - ".github/workflows/bessemer.yml"
   # Required checks must report a result to the merge queue.
   merge_group:
+  # Run every job each week. New advisories and yanked crates then fail a run
+  # without a code change. A schedule run ignores the path filters.
+  schedule:
+    - cron: "17 5 * * 1"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
