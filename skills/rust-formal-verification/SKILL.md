@@ -93,11 +93,17 @@ If the proof does not work, stop. Report the goal state, and say whether the sta
 
 A person does not need to read the proof bodies, because the kernel checks them. Put `Spec.lean`, `statements.lock`, the external files, `versions.env`, and `VERIFICATION.md` under `CODEOWNERS`. List theorems, preconditions, axioms, the trusted base, and what is out of scope in `VERIFICATION.md`.
 
-## CI
+## Lean CI
 
 Use two jobs, with pins from `versions.env` and actions pinned by full SHA:
 
 - **Drift**: extract again into a fresh directory and compare with `diff -r` (exclude the two handwritten External files). Also check that the release profile has checked arithmetic.
 - **Proof**: `lake build --wfail`, then an axiom allow-list check. Cache the Lean and Mathlib build (about 2 GB).
 
-The complete workflows are in the guide.
+See the [Lean CI guide](https://github.com/kerryhatcher/rusty-dev/blob/main/formal-verification.md#ci) for the complete workflows.
+
+## Verus CI
+
+Install the pinned Rust toolchain and verify the downloaded Verus release checksum. Run `cargo verus verify --locked`, then `cargo verus focus --locked -- --no-cheating`, the negative tests, and `cargo test --locked`. See the [Verus CI guide](https://github.com/kerryhatcher/rusty-dev/blob/main/formal-verification.md#ci-1) for the full workflow.
+
+Bessemer checks for proof controls in project files. The verification jobs establish whether the proof obligations pass. See the [Bessemer checks](https://github.com/kerryhatcher/rusty-dev/blob/main/formal-verification.md#bessemer-checks) for the Lean and Verus rule sets.
