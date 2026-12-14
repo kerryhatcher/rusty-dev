@@ -59,24 +59,73 @@ test("reports a missing bundled Markdown reference and passes when restored", ()
 test("checks literal bundled paths in inline code and ignores shell examples", () => {
   const skill = writeSkill(frontmatter, [
     "Read `references/ci-and-releases.md` before releasing.",
+    "Also read `references/café.md` and `references/a+b.md`.",
     "Example: `scripts/example.sh --preview`.",
     "",
     "```text",
     "`references/placeholder.md`",
     "```",
   ].join("\n"));
-  expect(validateSkill(skill).errors)
-    .toEqual(["bundled resource does not exist: references/ci-and-releases.md"]);
+  expect(validateSkill(skill).errors).toEqual([
+    "bundled resource does not exist: references/ci-and-releases.md",
+    "bundled resource does not exist: references/café.md",
+    "bundled resource does not exist: references/a+b.md",
+  ]);
   mkdirSync(join(skill, "references"));
   writeFileSync(join(skill, "references", "ci-and-releases.md"), "# Releases\n");
+  writeFileSync(join(skill, "references", "café.md"), "# Café\n");
+  writeFileSync(join(skill, "references", "a+b.md"), "# Plus\n");
   expect(validateSkill(skill)).toEqual({ errors: [], warnings: [] });
 });
 
-test("rejects links that leave the skill bundle", () => {
-  const skill = writeSkill(frontmatter, "![Outside](../image.png)");
-  expect(validateSkill(skill).errors)
-    .toEqual(["resource link leaves the skill directory: ../image.png"]);
+test("applies CommonMark destination escapes and entities before decoding URLs", () => {
+  const skill = writeSkill(frontmatter, [
+    String.raw`[Guide](references/a\_b.md) [Named](references/&copy;.md)`,
+    "![Badge](assets/a&amp;b.png) [Coffee](references/&#x2615;%20guide.md#intro)",
+    String.raw`[Literal ampersand](references/\&copy;.md)`,
+  ].join("\n"));
+  mkdirSync(join(skill, "references"));
+  mkdirSync(join(skill, "assets"));
+  writeFileSync(join(skill, "references", "a_b.md"), "# Guide\n");
+  writeFileSync(join(skill, "references", "©.md"), "# Named entity\n");
+  writeFileSync(join(skill, "references", "&copy;.md"), "# Literal ampersand\n");
+  writeFileSync(join(skill, "assets", "a&b.png"), "");
+  writeFileSync(join(skill, "references", "☕ guide.md"), "# Numeric entity\n");
+  expect(validateSkill(skill)).toEqual({ errors: [], warnings: [] });
 });
+
+test("keeps literal percent sequences distinct from decoded link destinations", () => {
+  const skill = writeSkill(frontmatter,
+    "Use `references/a%20b.md` or [the other guide](references/a%20b.md).");
+  mkdirSync(join(skill, "references"));
+  const literal = join(skill, "references", "a%20b.md");
+  const decoded = join(skill, "references", "a b.md");
+  writeFileSync(decoded, "# Decoded\n");
+  expect(validateSkill(skill).errors)
+    .toEqual(["bundled resource does not exist: references/a%20b.md"]);
+  writeFileSync(literal, "# Literal\n");
+  expect(validateSkill(skill)).toEqual({ errors: [], warnings: [] });
+  rmSync(decoded);
+  expect(validateSkill(skill).errors)
+    .toEqual(["bundled resource does not exist: references/a%20b.md"]);
+});
+
+test("reports a missing target once across literal and equivalent Markdown references", () => {
+  const skill = writeSkill(frontmatter, [
+    "Use `references/missing!.md` or [this guide](references/./missing%21.md).",
+    "![Preview](references/missing&#33;.md)",
+  ].join("\n"));
+  expect(validateSkill(skill).errors)
+    .toEqual(["bundled resource does not exist: references/missing!.md"]);
+});
+
+test.each(["../image.png", "&#46;&#46;/image.png", "%2E%2E/image.png"])(
+  "rejects links that leave the skill bundle: %s", (target) => {
+    const skill = writeSkill(frontmatter, `![Outside](${target})`);
+    expect(validateSkill(skill).errors)
+      .toEqual([`resource link leaves the skill directory: ${target}`]);
+  },
+);
 
 test("rejects a bundled link that resolves outside the skill directory", () => {
   const skill = writeSkill(frontmatter, "[Outside](guide.md)");
