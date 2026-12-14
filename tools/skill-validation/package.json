@@ -1,0 +1,12 @@
+{
+  "name": "rusty-dev-skill-validation",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "bun test && bun validate.mjs"
+  },
+  "dependencies": {
+    "micromark-util-decode-string": "2.0.1",
+    "yaml": "2.9.1"
+  }
+}

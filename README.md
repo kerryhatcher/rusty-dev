@@ -89,6 +89,29 @@ bun run build
 See the [website README](web/README.md) for the local development server and
 deployment settings.
 
+### Validate agent skills
+
+Run the same check as CI before editing or adding a skill. Use Bun 1.4.3,
+which the website also uses.
+
+```bash
+cd tools/skill-validation
+bun install --frozen-lockfile
+bun run check
+```
+
+The gate checks the [Agent Skills specification](https://agentskills.io/specification)
+for required frontmatter fields, name and directory agreement, and description
+length. Relative Markdown links, images, and literal inline paths under
+`assets/`, `references/`, `resources/`, or `scripts/` must point to bundled
+resources. The check makes no requests to external links and needs no model
+credentials.
+
+[Antigravity](https://antigravity.google/docs/skills/#size-limits-and-token-budgets)
+can preload up to 24,000 UTF-8 bytes after the frontmatter, so exceeding that
+limit fails the check. Going above the Agent Skills recommendation of 500 body
+lines produces a warning.
+
 ## 🤝 Contributing and support
 
 Issues and pull requests are welcome on
